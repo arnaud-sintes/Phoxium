@@ -154,6 +154,19 @@ struct BeamRaster {
 
 #include "interlace.glsl"
 
+// Scanline phase (TODO item 1; crt_model::interlace::Raster::with_line_phase): the shift (raster px, down) of the
+// whole raster from the centred one whose first line centre is `first`. Automatic (`beam_line_phase_auto`): at a
+// pitch of 2 host pixels (within 1 %) the line centres of the centred raster fall on pixel row boundaries (both
+// rows of a line equally lit, no dark gap), so the raster moves by delta = 0.5 - fract(first) in (-0.5, 0.5] to
+// put them on row centres; any other pitch is left as it is. Then the manual `beam_line_phase`, in line pitches.
+float beam_line_phase_shift(float first, float pitch) {
+    float s = 0.0;
+    if (params.beam_line_phase_auto && abs(pitch - 2.0) <= 0.02) {
+        s = 0.5 - fract(first);
+    }
+    return s + params.beam_line_phase * pitch;
+}
+
 BeamRaster beam_raster() {
     BeamRaster r;
     r.pitch = frame.line_pitch_mm * frame.px_per_mm;
@@ -162,6 +175,7 @@ BeamRaster beam_raster() {
     r.mult = int(clamp(round(h / (r.pitch * float(rows))), 1.0, 16.0));
     r.lines = rows * r.mult;
     r.first = 0.5 * (h - float(r.lines) * r.pitch) + 0.5 * r.pitch;
+    r.first += beam_line_phase_shift(r.first, r.pitch);
     r.row_step = 1;
     r.row_phase = 0;
     // T-32 (crt_model::interlace::Interlace::field_raster): `alternate_frames_are_fields` moves the bottom field

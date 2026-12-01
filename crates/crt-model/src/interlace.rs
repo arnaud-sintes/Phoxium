@@ -182,6 +182,22 @@ impl Raster {
         }
     }
 
+    /// The raster with the scanline phase of `beam.glsl` (`beam_line_phase_shift`) applied to a progressive
+    /// raster: with `auto`, a pitch of 2 host pixels (within 1 %) moves the raster by `0.5 - fract(first)`
+    /// (in (-0.5, 0.5]) so that each line centre falls on the centre of a pixel row instead of on the boundary
+    /// of two rows (the case where no scanline shows); then `phase_lines` line pitches (positive: down). Any
+    /// other pitch is only shifted by `phase_lines`.
+    pub fn with_line_phase(&self, auto: bool, phase_lines: f64) -> Self {
+        let mut shift = 0.0;
+        if auto && (self.pitch - 2.0).abs() <= 0.02 {
+            shift = 0.5 - self.first.rem_euclid(1.0);
+        }
+        Self {
+            first: self.first + shift + phase_lines * self.pitch,
+            ..self.clone()
+        }
+    }
+
     /// Number of lines drawn.
     pub fn lines(&self) -> usize {
         self.rows * self.mult
@@ -293,6 +309,44 @@ mod tests {
             (m.lines(), m.row(0), m.row(1), m.row(2), m.row(399)),
             (400, 0, 0, 1, 199)
         );
+    }
+
+    /// TODO item 1: at 2 host pixels per line the centred raster puts every line centre on a row boundary (both
+    /// rows of a line equally lit, no scanline); the automatic phase moves them to row centres.
+    #[test]
+    fn automatic_phase_puts_two_pixel_lines_on_row_centres() {
+        let p = Raster::progressive(240, 1, 2.0, 480.0);
+        assert!(close(p.first, 1.0, 1e-12));
+        let profile = ScanlineProfile::gaussian(0.3);
+        let ones = vec![1.0; p.lines()];
+        // The rows 100 and 101 (a line pair away from the raster ends): the dark-to-bright contrast.
+        let row = |r: &Raster, k: f64| scanline_row_mean(&ones, r.first, r.pitch, &profile, k, k + 1.0);
+        let (a, b) = (row(&p, 100.0), row(&p, 101.0));
+        assert!(close(a, b, 1e-9), "centred: rows {a} and {b} are equally lit");
+        let s = p.with_line_phase(true, 0.0);
+        assert!(close(s.first, 1.5, 1e-12), "first {}", s.first);
+        let (a, b) = (row(&s, 100.0), row(&s, 101.0));
+        assert!(a.max(b) > 1.7 && a.min(b) < 0.3, "phased: rows {a} and {b}");
+        // The mean over a line period is unchanged (a flat field keeps its mean).
+        assert!(close(a + b, 2.0, 1e-6), "{}", a + b);
+        // Off: the centred raster; the manual phase alone moves by that fraction of a line.
+        assert_eq!(p.with_line_phase(false, 0.0), p);
+        assert!(close(p.with_line_phase(false, 0.25).first, 1.5, 1e-12));
+        assert!(close(s.with_line_phase(true, -0.25).first, 1.0, 1e-12));
+        // Other pitches are left alone by the automatic phase (3 px per line is already on a row centre).
+        let q = Raster::progressive(160, 1, 3.0, 480.0);
+        assert_eq!(q.with_line_phase(true, 0.0), q);
+        // A first line already on a row centre is not moved (the phase is in (-0.5, 0.5]).
+        let c = Raster {
+            first: 1.5,
+            ..p.clone()
+        };
+        assert_eq!(c.with_line_phase(true, 0.0), c);
+        let d = Raster {
+            first: 1.75,
+            ..p.clone()
+        };
+        assert!(close(d.with_line_phase(true, 0.0).first, 1.5, 1e-12));
     }
 
     #[test]

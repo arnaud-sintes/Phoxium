@@ -7,6 +7,10 @@ Every change goes under `## [Unreleased]` as it is made. Publishing renames that
 
 ## [Unreleased]
 
+### Fixed
+
+- **Scanlines at exactly 2 host pixels per line** (a 240p picture on a 480p output; first user feedback, r/crtgaming, 2026-11-27): the centred raster put every line centre on the boundary between two pixel rows, so both rows were lit alike and no scanline showed (the Michelson contrast of a flat field was 0.00 at 2 pixels per line; lines at 3 and 4 pixels were fine). New parameters in the Beam group: `beam_line_phase_auto` (on by default: at a pitch of 2 pixels, within 1 %, the raster moves by up to half a host pixel so that each line centre falls on a pixel row centre, one row lit and the next dark; any other pitch is untouched, so every other picture is unchanged) and `beam_line_phase` (Advanced, in line pitches, -0.5 to 0.5, 0 by default: a manual vertical shift of the raster). The oracle is `crt_model::interlace::Raster::with_line_phase`; `tests/stage_beam_phase.rs` (both beam qualities against the f64 oracle: the contrast is 0.81 with the phase, 0.00 without), REFERENCE.md "Scanline phase". The 2 pixel pictures of the shipped presets change (they are now scanlined); `--set beam_line_phase_auto=false` gives the old picture. Not checked on a real 480p CRT.
+
 ### Added
 
 - **A showcase web page** (`showcase/index.html`, exposed at https://silentbreed.com/phoxium/): one self-contained file with the purpose and the capabilities of Phoxium, the latest release read live from the GitHub API (version, date, size, direct download, SHA-256), real renders made by the `render` command, and an explorer of the real menu snapshots. Night theme by default (a visitor can switch to the light one, the choice is saved).

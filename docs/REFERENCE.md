@@ -293,6 +293,15 @@ Vertical arcade games ran on a tube turned a quarter turn: the picture is uprigh
 - **Offline:** `phoxium render --pattern ... --set source_rotation=counter_clockwise`.
 - Checked: a turned render equals, bit for bit, the plain render of the turned picture turned by hand (both directions, `tests/tate.rs`), the scanlines run down the screen, the hand-derived placement. Not checked on a real vertical game, nor with a portrait monitor.
 
+### Scanline phase: 240p on a 480p output (Beam and scanlines panel, `beam_line_phase_auto`, `beam_line_phase`)
+
+A 240-line picture on a 480-line output (a 31 kHz PC monitor) has a scanline pitch of exactly **2 host pixels**. The raster is centred on the picture, so each line centre fell on the boundary between two pixel rows: both rows got the same light and **no scanline showed**, whatever the spot size (found by a user on 2026-11-27; at 3 and 4 pixels per line the lines were fine). Since the next release:
+
+- **Automatic phase (`beam_line_phase_auto`, on by default).** At a pitch of 2 pixels (within 1 %) the whole raster moves by up to half a host pixel, so that each line centre falls on the centre of a pixel row: one row lit, the next dark, the way a monitor shows alternate lines. Any other pitch is left exactly as it was, so every other picture is unchanged. It is exact when the geometry is the identity (a curved faceplate, overscan, a pincushion or a trapezoid move the lines off the pixel grid; then, and for a pitch such as 2.5 pixels, the manual phase can be set by hand). A flat field keeps its mean light; a line keeps its energy.
+- **Manual phase (`beam_line_phase`, Advanced, lines, -0.5 to 0.5, 0 by default).** A vertical shift of the whole raster in line pitches (positive: down), added to the automatic one; 0.25 moves a line centre by half a pixel at 2 or 4 pixels per line.
+- **Offline:** `phoxium render --image game.png --size 640x480 --set beam_line_phase_auto=false` gives the old picture for comparison.
+- Checked: the GPU against the f64 oracle (`crt_model::interlace::Raster::with_line_phase`) in both beam qualities, the Michelson contrast of the rows of a flat field at 2 pixels per line (0.00 centred, 0.81 phased, `tests/stage_beam_phase.rs`), the manual shifts, and that 4 pixels per line is untouched. Not checked on a real 480p CRT. Not done yet: a simple alternate-line filter module and a check of the whole-screen capture as a global filter (`TODO.md`).
+
 ### Colour fringes (chromatic aberration)
 
 A real tube shows coloured fringes because its three beams never land exactly on the same spot (imperfect convergence): red and blue end up slightly apart, usually on opposite sides of green, more toward the edges. The settings menu has a **Chromatic aberration** group in the Geometry panel for that, off by default (both amounts 0 give exactly the picture without it):

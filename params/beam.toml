@@ -87,6 +87,34 @@ group = "Beam"
 advanced = true
 
 [[param]]
+id = "beam_line_phase_auto"
+stage = "beam"
+type = "bool"
+unit = "1"
+default = true
+tag = "D"
+source = "TODO.md item 1 (user feedback 2026-11-27: no scanlines at 2 output pixels per line); crt_model::interlace::Raster::with_line_phase; tests/stage_beam_phase.rs. A real tube has no host pixel grid, so the phase is a display-side choice, like the vertical centring of a monitor"
+description = "At exactly 2 host pixels per scanline (a 240p picture on a 480p output) the line centres fall on the boundary between two pixel rows, so both rows get equal light and no scanline shows. On: the raster is moved by up to half a host pixel so that each line centre falls on the centre of a pixel row (one row lit, the next dark), only when the pitch is 2 pixels (within 1 %); it is exact when the geometry is the identity (overscan, curvature and the other warps move the lines off the pixel grid, then the line phase below can be set by hand). Off: the raster is exactly centred (the line phase below is still applied)."
+group = "Beam"
+
+[[param]]
+id = "beam_line_phase"
+stage = "beam"
+type = "f32"
+unit = "lines"
+default = 0.0
+min = -0.5
+max = 0.5
+hard_min = -1.0
+hard_max = 1.0
+hard_why = "a shift of more than one line is the same raster with another first line; a larger value only moves the picture"
+tag = "E"
+source = "TODO.md item 1 (scanline phase); the vertical position control of a monitor, in lines"
+description = "Vertical shift of the whole scanline raster, in line pitches (positive: down), added to the automatic phase. It sets where the lines fall on the host pixel rows (at 2 or 4 pixels per line, 0.25 moves a line centre by half a pixel). Advanced: use it when the automatic phase does not apply (a curved or overscanned picture, a pitch of 2.5 pixels)."
+group = "Beam"
+advanced = true
+
+[[param]]
 id = "beam_quality"
 stage = "beam"
 type = "enum"
