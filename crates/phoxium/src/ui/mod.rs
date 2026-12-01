@@ -213,6 +213,8 @@ pub struct AreaView {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SourcePrefs {
     pub ask_at_start: bool,
+    /// Attach by itself to a program with an own look when it appears (`[global.source] auto_attach`).
+    pub auto_attach: bool,
     /// Seconds a lost source is waited for; 0 forever.
     pub wait_s: f64,
     /// The picture-area detection thresholds (Advanced).
@@ -223,6 +225,7 @@ impl SourcePrefs {
     pub fn of(s: &settings::SourceSettings) -> Self {
         Self {
             ask_at_start: s.ask_at_start,
+            auto_attach: s.auto_attach,
             wait_s: s.wait_s,
             bars: s.bars_config(),
         }

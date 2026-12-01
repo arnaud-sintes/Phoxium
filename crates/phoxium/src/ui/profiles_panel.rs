@@ -154,6 +154,45 @@ pub fn rows(
     let Some(exe) = attached else {
         return;
     };
+    let own_look = profiles.iter().find(|p| p.current).and_then(|p| p.look.as_deref());
+    ui.text_colored(PALETTE.text, "Look of this game");
+    record(ui, r, "profiles:look");
+    match own_look {
+        Some(preset) => small(
+            ui,
+            PALETTE.text_muted,
+            &format!(
+                "Its own look ({}): it comes back whenever this game is captured, and what you change in the menu is \
+                 saved with it.",
+                if preset.is_empty() { "table defaults" } else { preset }
+            ),
+        ),
+        None => small(
+            ui,
+            PALETTE.text_faint,
+            "None: this game uses the global look (the preset and the changes you made to it).",
+        ),
+    }
+    if theme::button(ui, "Use the current look for this game") {
+        r.profile = Some(ProfileAction::SaveLook);
+    }
+    record(ui, r, "profiles:look_use");
+    if ui.is_item_hovered() {
+        theme::tooltip(
+            ui,
+            "Save the preset in force and the parameters you changed from it as the look of the program captured now. \
+             From then on that look is loaded whenever the program is captured and the global look comes back with \
+             any other program. Machine settings (quality, motion clarity) are not part of it.",
+        );
+    }
+    same_line_if_fits(ui, "Forget this game's look");
+    let disabled = ui.begin_disabled_with_cond(own_look.is_none());
+    if theme::button(ui, "Forget this game's look") {
+        r.profile = Some(ProfileAction::ForgetLook);
+    }
+    drop(disabled);
+    record(ui, r, "profiles:look_forget");
+    ui.dummy([0.0, 2.0 * theme::scale_of(ui)]);
     let has = profiles.iter().any(|p| p.current);
     let disabled = ui.begin_disabled_with_cond(!has);
     if theme::button(ui, "Reset this game's profile") {

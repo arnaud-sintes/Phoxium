@@ -337,6 +337,9 @@ pub struct SourceSettings {
     /// Show the window picker at every start (default). Off: attach at once to the last program and class when
     /// one of its windows is running, else show the picker.
     pub ask_at_start: bool,
+    /// Attach by itself, while no source is captured, to a window of a program that has an own look (`[source.look]`)
+    /// when it appears (`picker::auto_attach_pick`). Off by default.
+    pub auto_attach: bool,
     /// Seconds a lost source is waited for before the picker comes back; 0 waits forever.
     pub wait_s: f64,
     /// The last window chosen.
@@ -356,6 +359,7 @@ impl Default for SourceSettings {
     fn default() -> Self {
         Self {
             ask_at_start: true,
+            auto_attach: false,
             wait_s: DEFAULT_WAIT_S,
             last: None,
             bars_tolerance: crate::bars::DEFAULT_TOLERANCE,
@@ -433,6 +437,20 @@ pub fn default_hotkeys() -> BTreeMap<String, String> {
         .collect()
 }
 
+/// The look of one program (TODO "per-game look profiles"): the tube preset and the parameter overrides on top of it,
+/// stored in the program's `[[source]]` entry as `[source.look]`. While the program is attached, the look in force
+/// is this one and the menu's edits go into it; without it the look is the global one (`[global]` preset and
+/// overrides). The machine settings (quality, host subpixel layout, motion clarity) and the source settings of the
+/// profile are never part of it.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LookProfile {
+    /// Id of the preset the overrides apply to (empty: the table defaults).
+    pub preset: String,
+    /// The ids that differ from that preset, as in `[global.overrides]`.
+    pub overrides: BTreeMap<String, toml::Value>,
+}
+
 /// Per-source settings (SRC-2, T-96). Unset fields keep the value of the preset and the global overrides
 /// (for the modes: automatic). The app applies the profile of the attached window (executable and class)
 /// on top of the preset and the global overrides; command-line flags override the profile.
@@ -495,6 +513,9 @@ pub struct SourceProfile {
     pub colour_variant: Option<u32>,
     /// `source_pixel_size`: host px per source row in the manual scale mode.
     pub pixel_size: Option<f32>,
+    /// The look of this program (`[source.look]`): its own preset and overrides, in force while it is attached. Kept
+    /// out of every source-settings copy ([`crate::profiles::as_default`], [`crate::profiles::copy_to`]).
+    pub look: Option<LookProfile>,
 }
 
 /// The parameters a [`SourceProfile`] can set ([`SourceProfile::apply_to`]).
@@ -1288,6 +1309,13 @@ mod tests {
             pixel_size: Some(2.5),
             picture_area: Some("manual".into()),
             crop_client: Some([640, 480]),
+            look: Some(LookProfile {
+                preset: "pvm-20m4u".into(),
+                overrides: BTreeMap::from([
+                    ("exposure".to_string(), toml::Value::Float(0.9)),
+                    ("mask_depth".to_string(), toml::Value::Float(0.25)),
+                ]),
+            }),
         });
         s.default_source = Some(SourceProfile {
             scale_mode: Some("fit".into()),
@@ -1898,6 +1926,7 @@ mod tests {
         let mut s = Settings::default();
         s.global.source = SourceSettings {
             ask_at_start: false,
+            auto_attach: false,
             wait_s: 12.5,
             last: Some(LastSource {
                 exe: "Mina.exe".into(),
@@ -2146,6 +2175,48 @@ mod tests {
         assert!(!odd.global.output.low_latency);
         s.reset_everything();
         assert!(!s.global.output.low_latency);
+    }
+
+    /// Auto-attach to a program with an own look: off by default and in a file of an earlier build, round-trips, a
+    /// profile without a look loads and writes no `[source.look]` table, and a look round-trips as one.
+    #[test]
+    fn auto_attach_and_the_own_look_round_trip() {
+        assert!(!Settings::default().global.source.auto_attach);
+        let mut s = Settings::default();
+        s.global.source.auto_attach = true;
+        s.upsert_source(SourceProfile {
+            exe: "a.exe".into(),
+            class: "A".into(),
+            scale: Some(2),
+            ..SourceProfile::default()
+        });
+        s.upsert_source(SourceProfile {
+            exe: "b.exe".into(),
+            class: "B".into(),
+            look: Some(LookProfile {
+                preset: "tv-13in".into(),
+                overrides: BTreeMap::from([("exposure".to_string(), toml::Value::Float(0.4))]),
+            }),
+            ..SourceProfile::default()
+        });
+        let text = s.to_toml().unwrap();
+        assert!(text.contains("auto_attach = true"), "{text}");
+        assert_eq!(
+            text.matches("[source.look]").count(),
+            1,
+            "only the program with a look: {text}"
+        );
+        let back: Settings = toml::from_str(&text).unwrap();
+        assert!(back.global.source.auto_attach);
+        assert_eq!(back.sources, s.sources);
+        assert_eq!(
+            back.find_source("B.EXE", "b").unwrap().look.as_ref().unwrap().preset,
+            "tv-13in"
+        );
+        assert!(back.find_source("a.exe", "A").unwrap().look.is_none());
+        let old: Settings =
+            toml::from_str("version = 1\n[[source]]\nexe = \"x.exe\"\nclass = \"X\"\nscale = 3\n").unwrap();
+        assert!(old.sources[0].look.is_none() && !old.global.source.auto_attach);
     }
 
     /// Keep-awake (TODO Low): off by default and in a file of an earlier build (no key), round-trips, a wrong type

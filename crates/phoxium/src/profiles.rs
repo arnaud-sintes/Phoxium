@@ -16,6 +16,8 @@ pub struct ProfileRow {
     pub last_used: bool,
     /// The program and class captured now.
     pub current: bool,
+    /// The preset of the program's own look (`[source.look]`; empty: the table defaults), `None` without one.
+    pub look: Option<String>,
 }
 
 /// A request of the "Saved profiles" list, for the app.
@@ -32,6 +34,11 @@ pub enum ProfileAction {
     SetDefault,
     /// Forget the default profile.
     ClearDefault,
+    /// Store the look in force (the preset and the parameters changed from it) as the own look of the program
+    /// captured now: it comes back whenever that program is attached, and the menu's edits are saved with it.
+    SaveLook,
+    /// Forget the own look of the program captured now: it uses the global look again.
+    ForgetLook,
 }
 
 fn eq(a: &str, b: &str) -> bool {
@@ -84,6 +91,14 @@ pub fn summary(p: &SourceProfile) -> String {
     if more > 0 {
         s.push_str(&format!("  \u{00B7}  +{more} more"));
     }
+    if let Some(l) = &p.look {
+        let preset = if l.preset.is_empty() {
+            "table defaults"
+        } else {
+            l.preset.as_str()
+        };
+        s.push_str(&format!("  \u{00B7}  own look ({preset})"));
+    }
     s
 }
 
@@ -102,6 +117,7 @@ pub fn rows(settings: &Settings, current: Option<(&str, &str)>) -> Vec<ProfileRo
             summary: summary(p),
             last_used: last.is_some_and(|l| eq(&l.exe, &p.exe) && eq(&l.class, &p.class)),
             current: current.is_some_and(|(e, c)| eq(e, &p.exe) && eq(c, &p.class)),
+            look: p.look.as_ref().map(|l| l.preset.clone()),
         })
         .collect();
     rows.sort_by(|a, b| name_order(&a.exe, &b.exe).then_with(|| name_order(&a.class, &b.class)));
@@ -128,6 +144,7 @@ pub fn as_default(from: &SourceProfile) -> SourceProfile {
         crop_mode: None,
         divisor_mode: None,
         picture_area: None,
+        look: None,
         ..from.clone()
     }
 }
@@ -137,6 +154,7 @@ pub fn copy_to(from: &SourceProfile, exe: &str, class: &str) -> SourceProfile {
     SourceProfile {
         exe: exe.to_string(),
         class: class.to_string(),
+        look: None,
         ..from.clone()
     }
 }
@@ -145,6 +163,34 @@ pub fn copy_to(from: &SourceProfile, exe: &str, class: &str) -> SourceProfile {
 mod tests {
     use super::*;
     use crate::settings::LastSource;
+    /// Per-game look: the summary says so, the rows carry the preset, and the copies of a profile (the default profile,
+    /// "Use for current source") leave the look with its game.
+    #[test]
+    fn an_own_look_shows_in_the_summary_and_stays_with_its_game() {
+        let mut p = profile("game.exe", "GameClass");
+        p.look = Some(crate::settings::LookProfile {
+            preset: "pvm-20m4u".into(),
+            overrides: Default::default(),
+        });
+        assert!(
+            summary(&p).ends_with("\u{00B7}  own look (pvm-20m4u)"),
+            "{}",
+            summary(&p)
+        );
+        p.look.as_mut().unwrap().preset.clear();
+        assert!(summary(&p).ends_with("own look (table defaults)"), "{}", summary(&p));
+        assert!(!summary(&profile("a.exe", "A")).contains("look"));
+        let mut s = Settings::default();
+        s.sources.push(p.clone());
+        s.sources.push(profile("other.exe", "O"));
+        let r = rows(&s, Some(("game.exe", "GameClass")));
+        let by = |exe: &str| r.iter().find(|x| x.exe == exe).unwrap();
+        assert_eq!(by("game.exe").look, Some(String::new()));
+        assert_eq!(by("other.exe").look, None);
+        assert_eq!(as_default(&p).look, None);
+        assert_eq!(copy_to(&p, "x.exe", "X").look, None);
+        assert_eq!(copy_to(&p, "x.exe", "X").exe, "x.exe");
+    }
 
     fn profile(exe: &str, class: &str) -> SourceProfile {
         SourceProfile {

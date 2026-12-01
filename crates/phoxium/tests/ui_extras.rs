@@ -593,6 +593,7 @@ fn profile_rows() -> Vec<ProfileRow> {
             summary: "picture auto  \u{00B7}  x3".into(),
             last_used: true,
             current: true,
+            look: None,
         },
         ProfileRow {
             exe: "MinaTheHollower.exe".into(),
@@ -600,6 +601,7 @@ fn profile_rows() -> Vec<ProfileRow> {
             summary: "crop 1280 \u{00D7} 720 at 0, 0  \u{00B7}  multiplier auto  \u{00B7}  +1 more".into(),
             last_used: false,
             current: false,
+            look: None,
         },
     ]
 }
@@ -651,6 +653,18 @@ fn saved_profiles_are_listed_and_managed() {
             class: "UnityWndClass".into()
         })
     );
+    // The look of this game: none yet, so "Forget" does nothing; "Use the current look" asks the app to save it.
+    rig.click("profiles:look_forget");
+    assert!(rig.take().profile.is_none());
+    rig.click("profiles:look_use");
+    assert_eq!(rig.take().profile, Some(ProfileAction::SaveLook));
+    // With an own look the row says so and "Forget" asks the app to forget it.
+    rig.state.profiles[0].look = Some("pvm-20m4u".into());
+    rig.frame(&[]);
+    rig.click("profiles:look_forget");
+    assert_eq!(rig.take().profile, Some(ProfileAction::ForgetLook));
+    rig.state.profiles[0].look = None;
+    rig.frame(&[]);
     rig.click("profiles:reset_current");
     rig.click("profiles:reset_confirm");
     assert_eq!(rig.take().profile, Some(ProfileAction::ResetCurrent));

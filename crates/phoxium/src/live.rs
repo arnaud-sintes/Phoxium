@@ -45,6 +45,10 @@ pub struct Live {
     /// The key of the hold-to-bypass hotkey while it is held: its release is polled every loop
     /// (`output::key_down`), a registered hotkey reports presses only.
     hold_key: Option<u16>,
+    /// The program whose own look is in force (`[source.look]`), `None` for the global look ([`Live::set_look_owner`]).
+    look_owner: Option<(String, String)>,
+    /// Where the edits of a look that is gone are put until the loop switches the owner ([`Live::layer_mut`]).
+    orphan: (String, std::collections::BTreeMap<String, toml::Value>),
 }
 
 /// How long the settings wait after the last menu change before they are written (a drag writes once).
@@ -81,6 +85,8 @@ impl Live {
             dirty_since: None,
             snapshot_request: None,
             hold_key: None,
+            look_owner: None,
+            orphan: Default::default(),
         }
     }
 
@@ -247,32 +253,149 @@ impl Live {
         self.library = library;
     }
 
+    /// The program (executable, class) whose own look is in force, `None` while the global look is.
+    pub fn look_owner(&self) -> Option<(&str, &str)> {
+        self.look_owner.as_ref().map(|(e, c)| (e.as_str(), c.as_str()))
+    }
+
+    /// The own look of the program `exe`, `class` stored in its profile, if it has one.
+    pub fn look_of(&self, exe: &str, class: &str) -> Option<&settings::LookProfile> {
+        self.settings.find_source(exe, class).and_then(|p| p.look.as_ref())
+    }
+
+    /// The look layer the menu edits: the preset id and the overrides of the owner's own look, or the global ones.
+    fn layer_mut(&mut self) -> (&mut String, &mut std::collections::BTreeMap<String, toml::Value>) {
+        let idx = self.look_owner.as_ref().and_then(|(e, c)| {
+            self.settings
+                .sources
+                .iter()
+                .position(|p| p.exe.eq_ignore_ascii_case(e) && p.class.eq_ignore_ascii_case(c) && p.look.is_some())
+        });
+        match idx {
+            Some(i) => {
+                let l = self.settings.sources[i].look.as_mut().expect("checked above");
+                (&mut l.preset, &mut l.overrides)
+            }
+            // The owner's look was forgotten or its profile deleted before the loop noticed: nothing is recorded in the
+            // global look meanwhile (the edits belong to a look that is gone).
+            None if self.look_owner.is_some() => {
+                let o = &mut self.orphan;
+                (&mut o.0, &mut o.1)
+            }
+            None => {
+                let g = &mut self.settings.global;
+                (&mut g.preset, &mut g.overrides)
+            }
+        }
+    }
+
+    /// The overrides of the look in force: the owner's own, or the global ones.
+    pub fn active_overrides(&self) -> &std::collections::BTreeMap<String, toml::Value> {
+        self.look_owner
+            .as_ref()
+            .and_then(|(e, c)| self.look_of(e, c))
+            .map_or(&self.settings.global.overrides, |l| &l.overrides)
+    }
+
+    /// The look layer follows the preset in force (a preset stepped by a hotkey or given on the command line is not
+    /// recorded when it is chosen): its overrides started over. True when it changed.
+    fn follow_current_preset(&mut self) -> bool {
+        let current = self.current_preset.clone().unwrap_or_default();
+        let (preset, overrides) = self.layer_mut();
+        if *preset == current {
+            return false;
+        }
+        *preset = current;
+        overrides.clear();
+        true
+    }
+
+    /// Puts the look of `owner` (the program attached, when it has an own look) in force, or the global look
+    /// (`None`): the layer left follows the preset in force first, so that a preset stepped by a hotkey is kept for
+    /// it, then the preset in force becomes the one of the new layer. The loop then loads the parameters of the
+    /// layer ([`Live::look_preset_id`], [`Live::active_overrides`]).
+    pub fn set_look_owner(&mut self, owner: Option<(String, String)>) {
+        if self.look_owner == owner {
+            return;
+        }
+        if self.follow_current_preset() {
+            self.mark_dirty();
+        }
+        self.look_owner = owner;
+        let id = self.layer_mut().0.clone();
+        self.current_preset = (!id.is_empty()).then_some(id);
+    }
+
+    /// The preset id of the look layer in force (empty: the table defaults).
+    pub fn look_preset_id(&mut self) -> String {
+        self.layer_mut().0.clone()
+    }
+
+    /// "Use the current look for this game": stores `look` as the own look of `exe`, `class` (the profile is
+    /// created when the program has none), written at once.
+    pub fn save_look(&mut self, exe: &str, class: &str, look: settings::LookProfile) {
+        if let Some(p) = self
+            .settings
+            .sources
+            .iter_mut()
+            .find(|p| p.exe.eq_ignore_ascii_case(exe) && p.class.eq_ignore_ascii_case(class))
+        {
+            if p.look.as_ref() == Some(&look) {
+                return;
+            }
+            p.look = Some(look);
+        } else {
+            self.settings.upsert_source(settings::SourceProfile {
+                exe: exe.to_string(),
+                class: class.to_string(),
+                look: Some(look),
+                ..settings::SourceProfile::default()
+            });
+        }
+        self.mark_dirty();
+        self.flush_settings(true);
+    }
+
+    /// Forgets the own look of `exe`, `class`: the program uses the global look again. The rest of its profile
+    /// stays. True when it had one.
+    pub fn forget_look(&mut self, exe: &str, class: &str) -> bool {
+        let Some(p) = self
+            .settings
+            .sources
+            .iter_mut()
+            .find(|p| p.exe.eq_ignore_ascii_case(exe) && p.class.eq_ignore_ascii_case(class))
+        else {
+            return false;
+        };
+        let had = p.look.take().is_some();
+        if had {
+            self.mark_dirty();
+            self.flush_settings(true);
+        }
+        had
+    }
+
     /// The menu selected a preset (T-53): it becomes the settings preset and its overrides start empty. Written
     /// with the next [`Live::flush_settings`].
     pub fn note_preset_selected(&mut self, id: Option<&str>) {
         let id = id.unwrap_or_default();
-        let g = &mut self.settings.global;
-        if g.preset != id || !g.overrides.is_empty() {
-            g.preset = id.to_string();
-            g.overrides.clear();
+        let (preset, overrides) = self.layer_mut();
+        if preset != id || !overrides.is_empty() {
+            *preset = id.to_string();
+            overrides.clear();
             self.mark_dirty();
         }
     }
 
     /// The menu changed parameters from `before` to `after` (T-53): the touched ids are recorded as overrides of
-    /// the preset in force, against `reference` ([`settings::record_edit`]). When the settings preset is not
-    /// the preset in force (a preset stepped by a hotkey or given on the command line), the settings follow the
-    /// preset in force first. Written with the next [`Live::flush_settings`] (debounced).
+    /// the preset in force, against `reference` ([`settings::record_edit`]), in the look layer in force (the own
+    /// look of the program attached, or the global one). When the layer's preset is not the preset in force (a
+    /// preset stepped by a hotkey or given on the command line), the layer follows the preset in force first.
+    /// Written with the next [`Live::flush_settings`] (debounced).
     pub fn note_params_edit(&mut self, before: &Params, after: &Params, reference: &Params) {
-        let current = self.current_preset.clone().unwrap_or_default();
-        let g = &mut self.settings.global;
-        let mut dirty = false;
-        if g.preset != current {
-            g.preset = current;
-            g.overrides.clear();
-            dirty = true;
-        }
-        dirty |= settings::record_edit(&mut g.overrides, before, after, reference);
+        let mut dirty = self.follow_current_preset();
+        let (_, overrides) = self.layer_mut();
+        dirty |= settings::record_edit(overrides, before, after, reference);
         if dirty {
             self.mark_dirty();
         }
@@ -407,12 +530,12 @@ impl Live {
 
     /// "Reset look overrides": the look parameter overrides cleared (quality kept), written at once.
     pub fn reset_look_overrides(&mut self) {
-        // The settings follow the preset in force first (a preset stepped by a hotkey).
+        // The look layer in force follows the preset in force first (a preset stepped by a hotkey).
         let current = self.current_preset.clone().unwrap_or_default();
-        let g = &mut self.settings.global;
-        let mut changed = g.preset != current;
-        g.preset = current;
-        changed |= settings::reset_look_overrides(&mut g.overrides);
+        let (preset, overrides) = self.layer_mut();
+        let mut changed = *preset != current;
+        *preset = current;
+        changed |= settings::reset_look_overrides(overrides);
         if changed {
             self.mark_dirty();
             self.flush_settings(true);
@@ -426,7 +549,11 @@ impl Live {
         self.flush_settings(true);
         let _ = self.wait_saved();
         let backup = self.settings_dir.as_deref().and_then(settings::backup_current);
-        if let Some(current) = self.current_preset.clone() {
+        if self.look_owner.take().is_some() {
+            // The own look of the program attached ends with the reset of the global one; the loop loads it again.
+            let global = self.settings.global.preset.clone();
+            self.current_preset = (!global.is_empty()).then_some(global);
+        } else if let Some(current) = self.current_preset.clone() {
             self.settings.global.preset = current;
         }
         self.settings.reset_everything();
@@ -531,14 +658,15 @@ impl Live {
         }
     }
 
-    /// The menu or the picker changed `[global.source] ask_at_start` or `wait_s` (A23): written with the next
+    /// The menu or the picker changed `[global.source] ask_at_start`, `wait_s` or `auto_attach` (A23): written with the next
     /// [`Live::flush_settings`] (debounced).
     /// The wait is clamped to 0 or more before the comparison; a NaN wait leaves the stored one (R-39).
-    pub fn set_source_prefs(&mut self, ask_at_start: bool, wait_s: f64) {
+    pub fn set_source_prefs(&mut self, ask_at_start: bool, wait_s: f64, auto_attach: bool) {
         let s = &mut self.settings.global.source;
         let wait_s = if wait_s.is_nan() { s.wait_s } else { wait_s.max(0.0) };
-        if s.ask_at_start != ask_at_start || s.wait_s != wait_s {
+        if s.ask_at_start != ask_at_start || s.wait_s != wait_s || s.auto_attach != auto_attach {
             s.ask_at_start = ask_at_start;
+            s.auto_attach = auto_attach;
             s.wait_s = wait_s;
             self.mark_dirty();
         }
@@ -562,6 +690,13 @@ impl Live {
     /// executable and class) and written at once, or with the next [`Live::flush_settings`] when `debounced` (a
     /// manual limit dragged or nudged). A profile without an executable is not stored.
     pub fn save_source_profile(&mut self, profile: &settings::SourceProfile, debounced: bool) {
+        // The own look lives in the settings only (the loop's copy of the profile may be older): it is kept.
+        let mut profile = profile.clone();
+        profile.look = self
+            .settings
+            .find_source(&profile.exe, &profile.class)
+            .and_then(|p| p.look.clone());
+        let profile = &profile;
         if profile.exe.is_empty() || self.settings.find_source(&profile.exe, &profile.class) == Some(profile) {
             return;
         }
@@ -665,6 +800,140 @@ fn describe(p: &Placement, monitors: &[IRect]) -> String {
 mod tests {
     use super::*;
 
+    /// Per-game look: with a program's own look in force, the menu's edits and preset choices go into that look and
+    /// leave the global one alone; the layers switch with the owner; the own look is stored in the program's profile
+    /// and survives a save of the profile from the loop; forgetting it brings the global look back.
+    #[test]
+    fn an_own_look_takes_the_menus_edits_and_leaves_the_global_look_alone() {
+        let dir = std::env::temp_dir().join(format!("phoxium-live-look-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let lib = Library::embedded();
+        let (global, game) = (lib.list()[0].id.clone(), lib.list()[1].id.clone());
+        let mut settings = Settings::default();
+        settings.global.preset = global.clone();
+        settings
+            .global
+            .overrides
+            .insert("exposure".into(), toml::Value::Float(0.9));
+        let mut live = Live::new(
+            false,
+            settings,
+            Some(dir.clone()),
+            lib.clone(),
+            Some(global.clone()),
+            (800, 600),
+        );
+        // The global look is in force; the game has no look yet.
+        assert_eq!(live.look_owner(), None);
+        assert!(live.look_of("game.exe", "GameClass").is_none());
+        let mut look = settings::LookProfile {
+            preset: game.clone(),
+            overrides: std::collections::BTreeMap::new(),
+        };
+        look.overrides.insert("exposure".into(), toml::Value::Float(1.25));
+        live.save_look("game.exe", "GameClass", look.clone());
+        assert_eq!(live.look_of("GAME.EXE", "gameclass"), Some(&look), "case free");
+        assert_eq!(
+            stored(&live, &dir).sources[0].look,
+            Some(look.clone()),
+            "written at once"
+        );
+        // The game is attached: its look is the layer in force, its preset the preset in force.
+        live.set_look_owner(Some(("game.exe".into(), "GameClass".into())));
+        assert_eq!(live.look_owner(), Some(("game.exe", "GameClass")));
+        assert_eq!(live.current_preset(), Some(game.as_str()));
+        assert_eq!(live.active_overrides(), &look.overrides);
+        // An edit goes into the game's look; the global overrides keep exposure 0.9.
+        let reference = lib.list()[1].params();
+        let mut after = reference;
+        after.exposure = 1.75;
+        live.note_params_edit(&reference, &after, &reference);
+        live.flush_settings(true);
+        let saved = stored(&live, &dir);
+        assert_eq!(saved.global.overrides.get("exposure"), Some(&toml::Value::Float(0.9)));
+        assert_eq!(saved.global.preset, global);
+        assert_eq!(
+            saved.sources[0].look.as_ref().unwrap().overrides.get("exposure"),
+            Some(&toml::Value::Float(1.75))
+        );
+        // A preset chosen in the menu replaces the game's preset and clears its overrides, not the global ones.
+        let third = lib.list()[2].id.clone();
+        live.set_current_preset(Some(third.clone()));
+        live.note_preset_selected(Some(&third));
+        live.flush_settings(true);
+        let saved = stored(&live, &dir);
+        let l = saved.sources[0].look.as_ref().unwrap();
+        assert_eq!((l.preset.as_str(), l.overrides.len()), (third.as_str(), 0));
+        assert_eq!(
+            (saved.global.preset.as_str(), saved.global.overrides.len()),
+            (global.as_str(), 1)
+        );
+        // The loop saves the program's profile from its own copy (older, without the look): the look is kept.
+        let profile = settings::SourceProfile {
+            exe: "game.exe".into(),
+            class: "GameClass".into(),
+            scale: Some(3),
+            ..settings::SourceProfile::default()
+        };
+        live.save_source_profile(&profile, false);
+        let saved = stored(&live, &dir);
+        assert_eq!(saved.sources.len(), 1);
+        assert_eq!(saved.sources[0].scale, Some(3));
+        assert_eq!(
+            saved.sources[0].look.as_ref().unwrap().preset,
+            third,
+            "the look survives"
+        );
+        // Another program (or none): the global layer is back, with the preset it had.
+        live.set_look_owner(None);
+        assert_eq!(live.look_owner(), None);
+        assert_eq!(live.current_preset(), Some(global.as_str()));
+        assert_eq!(live.active_overrides().get("exposure"), Some(&toml::Value::Float(0.9)));
+        // A preset stepped by a hotkey in the global look is kept for it when a game takes over, and the game's look
+        // is not touched by it.
+        live.set_current_preset(Some(lib.list()[3].id.clone()));
+        live.set_look_owner(Some(("game.exe".into(), "GameClass".into())));
+        let s = live.settings();
+        assert_eq!(s.global.preset, lib.list()[3].id);
+        assert!(
+            s.global.overrides.is_empty(),
+            "a stepped preset starts the global overrides over"
+        );
+        assert_eq!(live.current_preset(), Some(third.as_str()));
+        // Forgetting the look: the profile stays; until the loop switches the owner back nothing reaches the global look.
+        assert!(live.forget_look("game.exe", "GameClass"));
+        assert!(!live.forget_look("game.exe", "GameClass"));
+        assert!(!live.forget_look("other.exe", "X"));
+        let saved = stored(&live, &dir);
+        assert_eq!(saved.sources.len(), 1);
+        assert_eq!(saved.sources[0].look, None);
+        assert_eq!(saved.sources[0].scale, Some(3));
+        // An edit before the loop noticed changes nothing in the global look; once the owner is switched back it does.
+        let mut after = reference;
+        after.exposure = 0.5;
+        live.note_params_edit(&reference, &after, &reference);
+        assert_eq!(
+            live.settings().global.overrides.len(),
+            0,
+            "the stepped preset started the overrides over"
+        );
+        live.set_look_owner(None);
+        assert_eq!(live.current_preset(), Some(lib.list()[3].id.as_str()));
+        live.note_params_edit(&reference, &after, &reference);
+        assert_eq!(
+            live.settings().global.overrides.get("exposure"),
+            Some(&toml::Value::Float(0.5))
+        );
+        // "Reset everything" ends the own look in force (the profile keeps it) and keeps the global preset.
+        live.save_look("game.exe", "GameClass", look.clone());
+        live.set_look_owner(Some(("game.exe".into(), "GameClass".into())));
+        live.reset_everything();
+        assert_eq!(live.look_owner(), None);
+        assert_eq!(live.settings().global.preset, lib.list()[3].id);
+        assert_eq!(live.look_of("game.exe", "GameClass"), Some(&look), "profiles are kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// T-53: menu edits go to the overrides of the preset in force and are written debounced or on demand; a
     /// preset selection resets the overrides; the adapter choice is written at once.
     #[test]
@@ -716,7 +985,7 @@ mod tests {
         };
         live.remember_source(last.clone());
         assert_eq!(stored(&live, &dir).global.source.last, Some(last));
-        live.set_source_prefs(false, 12.0);
+        live.set_source_prefs(false, 12.0, false);
         assert!(!live.flush_settings(false));
         assert!(live.flush_settings(true));
         let s = stored(&live, &dir).global.source;
@@ -764,7 +1033,7 @@ mod tests {
         live.save_source_profile(&settings::SourceProfile::default(), false);
         assert_eq!(stored(&live, &dir).sources.len(), 1);
         // The exit writes what is left and stops the writer; nothing is left behind but the file.
-        live.set_source_prefs(true, 5.0);
+        live.set_source_prefs(true, 5.0, false);
         live.finish(HWND::default());
         assert_eq!(settings::load(&dir).settings.global.source.wait_s, 5.0);
         let names: Vec<String> = std::fs::read_dir(&dir)
@@ -850,16 +1119,16 @@ mod tests {
     #[test]
     fn source_prefs_are_clamped_before_the_comparison() {
         let mut live = Live::new(false, Settings::default(), None, Library::embedded(), None, (800, 600));
-        live.set_source_prefs(true, -1.0);
+        live.set_source_prefs(true, -1.0, false);
         assert!(live.dirty_since.is_some());
         assert_eq!(live.settings().global.source.wait_s, 0.0);
         live.dirty_since = None;
-        live.set_source_prefs(true, -1.0);
+        live.set_source_prefs(true, -1.0, false);
         assert!(live.dirty_since.is_none(), "same clamped value: not dirty again");
-        live.set_source_prefs(true, f64::NAN);
+        live.set_source_prefs(true, f64::NAN, false);
         assert!(live.dirty_since.is_none());
         assert_eq!(live.settings().global.source.wait_s, 0.0);
-        live.set_source_prefs(false, f64::NAN);
+        live.set_source_prefs(false, f64::NAN, false);
         assert!(live.dirty_since.is_some(), "the other preference still counts");
         assert_eq!(live.settings().global.source.wait_s, 0.0);
     }
@@ -886,7 +1155,7 @@ mod tests {
             (800, 600),
         );
         live.set_gpu_adapter("Intel".into());
-        live.set_source_prefs(false, 3.0);
+        live.set_source_prefs(false, 3.0, false);
         live.finish(HWND::default());
         assert_eq!(
             std::fs::read_to_string(dir.join(settings::SETTINGS_FILE)).unwrap(),

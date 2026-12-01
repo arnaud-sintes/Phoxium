@@ -1038,6 +1038,18 @@ fn source_section(ui: &Frame, m: &mut MenuModel<'_>, r: &mut MenuResult) {
              when it is running.",
         );
     }
+    if ui.checkbox("Attach by itself to a game with its own look", &mut m.prefs.auto_attach) {
+        r.prefs_changed = true;
+    }
+    record(ui, r, "source:auto_attach");
+    if ui.is_item_hovered() {
+        theme::tooltip(
+            ui,
+            "While no window is captured, capture a program that has its own look (Saved profiles, \"Use the \
+             current look for this game\") as soon as its window appears, so the game and its look start together. \
+             A program you detached from is not captured again while it keeps running.",
+        );
+    }
     let label_w = theme::row_label(ui, "Wait for a closed window");
     let value = wait_text(m.prefs.wait_s);
     let track = label_w - ui.calc_text_size("forever")[0] - ui.clone_style().item_spacing()[0];

@@ -631,7 +631,13 @@ pub fn run() -> Res<()> {
         match live.current_preset().and_then(|id| live.library().find(id)) {
             Some(p) => {
                 let mut b = p.params();
-                let _ = settings::apply_overrides(&mut b, &live.settings().global.overrides);
+                let _ = settings::apply_overrides(&mut b, live.active_overrides());
+                b
+            }
+            // The own look of a program with the table defaults (or a preset that is gone) as its preset.
+            None if live.look_owner().is_some() => {
+                let mut b = crate::params::Params::default();
+                let _ = settings::apply_overrides(&mut b, live.active_overrides());
                 b
             }
             None => start_base,
@@ -739,8 +745,11 @@ pub fn run() -> Res<()> {
     // Auto was in force at the previous loop (a switch to Auto by any path starts a detection).
     let mut auto_was_on = bars_state.auto.running();
     let mut list_due = 0.0f64; // next enumeration of the picker's list
-                               // A video capture device as the source (`video`), the devices the picker lists (enumerated when the picker opens
-                               // or Refresh is pressed, `video_refresh`).
+                               // Auto-attach (`[global.source] auto_attach`): the windows of the last list, and the window it picked.
+    let mut auto_seen = picker::AutoAttachSeen::default();
+    let mut auto_attach_request: Option<isize> = None;
+    // A video capture device as the source (`video`), the devices the picker lists (enumerated when the picker opens
+    // or Refresh is pressed, `video_refresh`).
     let mut video: Option<video::VideoCapture> = None;
     // A device being opened, and since when: see `SourceAction::OpenVideo`.
     let mut video_pending: Option<(video::VideoCapture, Instant)> = None;
@@ -824,6 +833,37 @@ pub fn run() -> Res<()> {
                 break;
             }
             let now = start.elapsed().as_secs_f64();
+            // Per-game look (`[source.look]`): while a program with an own look is attached, that look (its preset and
+            // overrides) is the one in force and the menu's edits go into it; any other program, or none, has the
+            // global look. A change of owner loads the look layer's parameters, keeping the machine settings
+            // (quality, motion clarity) as a preset change does, then the profile's source settings on top.
+            // `--preset` on the command line wins over a program's own look, as the command line wins over a profile.
+            let wanted_owner = reattach
+                .as_ref()
+                .filter(|_| args.preset.is_none())
+                .and_then(|r| r.target().profile_key())
+                .and_then(|(e, c)| live.look_of(e, c).map(|_| (e.to_string(), c.to_string())));
+            if wanted_owner.as_ref().map(|(e, c)| (e.as_str(), c.as_str())) != live.look_owner() {
+                match &wanted_owner {
+                    Some((e, c)) => println!("look: the own look of {e} ({c}) is in force"),
+                    None => println!("look: the global look is in force"),
+                }
+                live.set_look_owner(wanted_owner);
+                let mut p = base_params(&live);
+                crate::quality::keep(&mut p, &params);
+                for w in profile.apply_to(&mut p) {
+                    eprintln!("warning: {w}");
+                }
+                if let Err(e) = args.apply_source(&mut p) {
+                    eprintln!("warning: {e}");
+                }
+                params = p;
+                renderer.set_params(params);
+                stepped_preset = live.current_preset().map(str::to_string);
+                baseline = baseline_of(live.library(), live.current_preset(), &profile);
+                ui_state.preset = stepped_preset.clone();
+                remap = true;
+            }
             let want_excluded = reattach
                 .as_ref()
                 .is_some_and(|r| r.is_attached() && sources::monitor_index(r.hwnd()).is_some());
@@ -854,7 +894,7 @@ pub fn run() -> Res<()> {
             }
 
             // ---- A23: source requests of the picker and the menu ----
-            let mut attach_request = None;
+            let mut attach_request = auto_attach_request.take();
             let mut still_switch: Option<(capture::Frame, String)> = None;
             let mut area_request: Option<SourceAction> = None;
             let mut multiplier_request: Option<scaling::Multiplier> = None;
@@ -1213,7 +1253,18 @@ pub fn run() -> Res<()> {
                 }
                 if now >= list_due {
                     list_due = now + 1.0;
-                    ui.set_picker_rows(picker_rows(&recent));
+                    let rows = picker_rows(&recent);
+                    // A program with an own look appeared while nothing is captured: attached at the next pass.
+                    if live.settings().global.source.auto_attach
+                        && matches!(
+                            phase,
+                            picker::Phase::NoSource | picker::Phase::Picking { attached: false }
+                        )
+                    {
+                        auto_attach_request =
+                            picker::auto_attach_pick(&rows, &mut auto_seen, |e, c| live.look_of(e, c).is_some());
+                    }
+                    ui.set_picker_rows(rows);
                     for path in ui.missing_icons() {
                         let icon = sources::exe_icon(&path);
                         ui.set_icon(&path, icon);
@@ -1713,11 +1764,12 @@ pub fn run() -> Res<()> {
             }
             if let Some(SourcePrefs {
                 ask_at_start,
+                auto_attach,
                 wait_s,
                 bars: bars_config,
             }) = changes.source_prefs
             {
-                live.set_source_prefs(ask_at_start, wait_s);
+                live.set_source_prefs(ask_at_start, wait_s, auto_attach);
                 live.set_bars_prefs(bars_config);
                 bars_state.auto.set_config(bars_config);
                 if !args.wait_source_set {
@@ -1778,6 +1830,44 @@ pub fn run() -> Res<()> {
                             live.save_source_profile(&copy, false);
                             println!("source profile of {exe} ({class}) used for {}", t.describe());
                             apply = Some(copy);
+                        }
+                    }
+                    crate::profiles::ProfileAction::SaveLook => {
+                        if let Some(t) = &key {
+                            // The preset in force and what the user changed from it, without the source settings of
+                            // the profile and the machine settings (quality, motion clarity), which are not look.
+                            let preset_id = live.current_preset().unwrap_or_default().to_string();
+                            let preset_params = live
+                                .library()
+                                .find(&preset_id)
+                                .map(presets::Preset::params)
+                                .unwrap_or_default();
+                            let mut after = params;
+                            for id in settings::PROFILE_PARAM_IDS {
+                                if let Some(v) = preset_params.get(id) {
+                                    after.set(id, v);
+                                }
+                            }
+                            crate::quality::keep(&mut after, &preset_params);
+                            let mut overrides = std::collections::BTreeMap::new();
+                            settings::record_edit(&mut overrides, &preset_params, &after, &preset_params);
+                            let exe = t.exe.as_deref().unwrap_or_default();
+                            live.save_look(
+                                exe,
+                                &t.class,
+                                settings::LookProfile {
+                                    preset: preset_id,
+                                    overrides,
+                                },
+                            );
+                            println!("look: the current look is saved for {}", t.describe());
+                        }
+                    }
+                    crate::profiles::ProfileAction::ForgetLook => {
+                        if let Some(t) = &key {
+                            if live.forget_look(t.exe.as_deref().unwrap_or_default(), &t.class) {
+                                println!("look: the own look of {} is forgotten", t.describe());
+                            }
                         }
                     }
                     crate::profiles::ProfileAction::SetDefault => {

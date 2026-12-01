@@ -306,6 +306,26 @@ pub fn start_choice(ask_at_start: bool, last: Option<&LastSource>, rows: &[Row])
         .map_or(StartChoice::Picker, |r| StartChoice::Attach(r.hwnd))
 }
 
+/// The windows `auto_attach_pick` has already looked at: a program is attached by itself when its window appears,
+/// not again after the user detached from it while it keeps running.
+#[derive(Default)]
+pub struct AutoAttachSeen(std::collections::HashSet<isize>);
+
+/// Auto-attach (`[global.source] auto_attach`): the window to attach by itself among `rows`, a window that was not in
+/// the previous list (`seen`), is not minimised and belongs to a program with an own look (`has_look` takes the
+/// executable and the class); the first in list order (recent windows first). `seen` becomes the windows of `rows`.
+pub fn auto_attach_pick(
+    rows: &[Row],
+    seen: &mut AutoAttachSeen,
+    has_look: impl Fn(&str, &str) -> bool,
+) -> Option<isize> {
+    let pick = rows
+        .iter()
+        .find(|r| !seen.0.contains(&r.hwnd) && !r.minimized && r.exe.as_deref().is_some_and(|e| has_look(e, &r.class)))
+        .map(|r| r.hwnd);
+    seen.0 = rows.iter().map(|r| r.hwnd).collect();
+    pick
+}
 // ---------------------------------------------------------------------------------------------------------
 // The source state machine.
 
@@ -729,6 +749,47 @@ mod tests {
         assert!(!is_last(&anon, &row(8, "Other", None, "C")));
         assert!(!is_last(&anon, &row(9, "Secret", Some("x.exe"), "C")));
         assert!(!is_last(&last, &row(9, "Mina", None, "UnityWndClass")));
+    }
+
+    #[test]
+    fn auto_attach_picks_a_new_window_of_a_program_with_an_own_look_once() {
+        let has_look = |e: &str, c: &str| e == "game.exe" && c == "GameClass";
+        let mut seen = AutoAttachSeen::default();
+        let other = row(1, "Editor", Some("code.exe"), "Chrome_WidgetWin_1");
+        let game = row(2, "Game", Some("game.exe"), "GameClass");
+        let wrong_class = row(3, "Launcher", Some("game.exe"), "Launcher");
+        let mut minimized = row(4, "Game 2", Some("game.exe"), "GameClass");
+        minimized.minimized = true;
+        let unknown = row(5, "?", None, "GameClass");
+        // First list: the game appears (the list starts empty): picked; minimised, wrong class, unknown program, other
+        // programs are not.
+        let rows = vec![
+            other.clone(),
+            wrong_class.clone(),
+            minimized.clone(),
+            unknown.clone(),
+            game.clone(),
+        ];
+        assert_eq!(auto_attach_pick(&rows, &mut seen, has_look), Some(2));
+        // The same list again (the user detached and the game still runs): nothing.
+        assert_eq!(auto_attach_pick(&rows, &mut seen, has_look), None);
+        // The game closes and starts again (a new window): picked again.
+        assert_eq!(auto_attach_pick(std::slice::from_ref(&other), &mut seen, has_look), None);
+        let again = row(7, "Game", Some("game.exe"), "GameClass");
+        assert_eq!(
+            auto_attach_pick(&[other.clone(), again.clone()], &mut seen, has_look),
+            Some(7)
+        );
+        // A window restored from minimised was seen while minimised: it is not "new" (the user can pick it).
+        let mut rows = vec![minimized.clone()];
+        assert_eq!(auto_attach_pick(&rows, &mut seen, has_look), None);
+        rows[0].minimized = false;
+        assert_eq!(auto_attach_pick(&rows, &mut seen, has_look), None);
+        // Nothing has a look: never.
+        assert_eq!(
+            auto_attach_pick(&[game], &mut AutoAttachSeen::default(), |_, _| false),
+            None
+        );
     }
 
     #[test]
