@@ -335,6 +335,20 @@ impl Live {
         }
     }
 
+    /// Whether the loop waits for a due capture frame before drawing (`[global.output] low_latency`).
+    pub fn low_latency(&self) -> bool {
+        self.settings.global.output.low_latency
+    }
+
+    /// Low latency on or off (the menu row), written at once.
+    pub fn set_low_latency(&mut self, on: bool) {
+        if self.settings.global.output.low_latency != on {
+            self.settings.global.output.low_latency = on;
+            self.mark_dirty();
+            self.flush_settings(true);
+        }
+    }
+
     /// Whether the PC is kept awake while the output runs (`[global.output] keep_awake`).
     pub fn keep_awake(&self) -> bool {
         self.settings.global.output.keep_awake

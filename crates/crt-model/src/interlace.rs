@@ -311,7 +311,7 @@ mod tests {
         );
     }
 
-    /// TODO item 1: at 2 host pixels per line the centred raster puts every line centre on a row boundary (both
+    /// the 2026-11-27 user feedback (CHANGELOG): at 2 host pixels per line the centred raster puts every line centre on a row boundary (both
     /// rows of a line equally lit, no scanline); the automatic phase moves them to row centres.
     #[test]
     fn automatic_phase_puts_two_pixel_lines_on_row_centres() {

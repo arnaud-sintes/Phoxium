@@ -96,6 +96,8 @@ const FRAME_CAP_TOOLTIP: &str = "Most frames per second the output draws. The lo
 
 const TEARING_TOOLTIP: &str = "Present frames without waiting for the vertical blank: lower latency, and variable refresh displays (G-Sync, FreeSync) can follow the frame rate, but the picture may tear. Not every window or driver allows it; the row below says what is in force. Saved in [global.output] tearing.";
 
+const LOW_LATENCY_TOOLTIP: &str = "After each desktop composition the loop waits a moment (at most 4 ms) for a new picture from the captured program when one is due, instead of drawing the previous one for a whole refresh. Lowers the delay between the program and the screen by a few milliseconds and its worst case by about a refresh. Costs a little CPU while it waits. The stats overlay shows the measured delay (Latency).";
+
 const KEEP_AWAKE_TOOLTIP: &str = "Stops Windows from putting the PC or the display to sleep, and the screen saver from starting, while Phoxium runs: for a long session with a gamepad, where no key or mouse activity tells Windows that someone is there. It is released when Phoxium exits. Saved in [global.output] keep_awake.";
 
 const SNAPSHOT_SAVE_TOOLTIP: &str = "Saves the picture the CRT drew, without this menu, as a PNG in the Phoxium folder of your Pictures. The hotkey (Ctrl+Alt+F2 by default, see GPU and system) does the same without opening the menu.";
@@ -145,6 +147,14 @@ pub fn pacing_section(ui: &Frame, fonts: &Fonts, state: &super::UiState, r: &mut
         PALETTE.text,
     );
     record(ui, r, "tearing:status");
+    let mut low_latency = state.low_latency;
+    if ui.checkbox("Low latency (wait for a due frame)", &mut low_latency) {
+        r.low_latency = Some(low_latency);
+    }
+    record(ui, r, "low_latency");
+    if ui.is_item_hovered() {
+        theme::tooltip(ui, LOW_LATENCY_TOOLTIP);
+    }
     let mut keep_awake = state.keep_awake;
     if ui.checkbox("Keep the PC awake", &mut keep_awake) {
         r.keep_awake = Some(keep_awake);

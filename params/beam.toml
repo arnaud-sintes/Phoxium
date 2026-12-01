@@ -93,7 +93,7 @@ type = "bool"
 unit = "1"
 default = true
 tag = "D"
-source = "TODO.md item 1 (user feedback 2026-11-27: no scanlines at 2 output pixels per line); crt_model::interlace::Raster::with_line_phase; tests/stage_beam_phase.rs. A real tube has no host pixel grid, so the phase is a display-side choice, like the vertical centring of a monitor"
+source = "Reddit user feedback 2026-11-27 (CHANGELOG, Fixed and Added) (user feedback 2026-11-27: no scanlines at 2 output pixels per line); crt_model::interlace::Raster::with_line_phase; tests/stage_beam_phase.rs. A real tube has no host pixel grid, so the phase is a display-side choice, like the vertical centring of a monitor"
 description = "At exactly 2 host pixels per scanline (240p on a 480p output) the lines fall between two pixel rows and no scanline shows. On: the raster moves by up to half a pixel so that each line lands on a pixel row. Only at a pitch of 2 pixels; exact when the geometry is the identity."
 group = "Beam"
 
@@ -109,7 +109,7 @@ hard_min = -1.0
 hard_max = 1.0
 hard_why = "a shift of more than one line is the same raster with another first line; a larger value only moves the picture"
 tag = "E"
-source = "TODO.md item 1 (scanline phase); the vertical position control of a monitor, in lines"
+source = "Reddit user feedback 2026-11-27 (CHANGELOG, Fixed and Added) (scanline phase); the vertical position control of a monitor, in lines"
 description = "Vertical shift of the whole scanline raster, in line pitches (positive: down), added to the automatic phase. 0.25 moves a line by half a pixel at 2 or 4 pixels per line. For pitches the automatic phase does not cover."
 group = "Beam"
 advanced = true
@@ -126,7 +126,7 @@ source = "PLAN T-36c (beam cost) and T-48 (quality tiers change only approximati
 description = "How the beam spot is summed. standard: separable per workgroup tile (exact horizontal profile of each line per column, then the vertical spread with one Gaussian per line and column whose variance is the energy-weighted mean of the samples' variances); plus the second-order term in the spread of those variances; exact without spot growth and on flat stretches, within 0.5 % of white mean and 2.5 % max of the exact form on the test patterns (measured MAE <= 0.01 %). With a curved faceplate, pincushion, trapezoid or rotation the same per-line profiles are computed once per raster line and resampled per host pixel through the geometry (T-91), within 0.5 % of white mean and 4 % max. reference: the exact 2D sum of every sample's own round spot per host pixel (slow)."
 group = "Beam"
 
-# TODO item 1 (b): the simple alternate-line filter, not physical (see the group note in src/ui/panels.rs).
+# the 2026-11-27 user feedback, alternate lines: the simple alternate-line filter, not physical (see the group note in src/ui/panels.rs).
 
 [[param]]
 id = "linefilter_enable"
@@ -135,7 +135,7 @@ type = "bool"
 unit = "1"
 default = false
 tag = "E"
-source = "TODO.md item 1 (user feedback 2026-11-27): the RetroArch Interlacing shader, simple alternating black lines plus a contrast boost, as a global filter for content that is not a 240-line raster; not a physical effect"
+source = "Reddit user feedback 2026-11-27 (CHANGELOG, Fixed and Added) (user feedback 2026-11-27): the RetroArch Interlacing shader, simple alternating black lines plus a contrast boost, as a global filter for content that is not a 240-line raster; not a physical effect"
 description = "Darken one output row in N whatever the picture (a simple alternate-line filter). Not physical: use it on a picture with no 240-line structure of its own (a 640x480 desktop on a 480p monitor). Leave it off for 240p: the tube draws the lines itself."
 group = "Alternate-line filter"
 
@@ -151,7 +151,7 @@ hard_min = 0.0
 hard_max = 1.0
 hard_why = "the fraction of the light removed from a dark row, in [0, 1]"
 tag = "E"
-source = "TODO.md item 1: simple alternating black lines (depth 1)"
+source = "Reddit user feedback 2026-11-27 (CHANGELOG, Fixed and Added): simple alternating black lines (depth 1)"
 description = "Fraction of the light removed on a dark row: 1 = black lines, 0.5 = half the light."
 group = "Alternate-line filter"
 
@@ -165,7 +165,7 @@ min = 2
 max = 4
 hard_why = "one dark row in every 2 to 4 output rows (2 = alternate lines)"
 tag = "E"
-source = "TODO.md item 1: alternate lines (period 2); 3 and 4 for a coarser output"
+source = "Reddit user feedback 2026-11-27 (CHANGELOG, Fixed and Added): alternate lines (period 2); 3 and 4 for a coarser output"
 description = "Output rows per line: one row in N is dark (2 = every other row)."
 group = "Alternate-line filter"
 
@@ -179,7 +179,7 @@ min = 0
 max = 3
 hard_why = "a shift of the dark rows within the period (a value past the period wraps)"
 tag = "E"
-source = "TODO.md item 1: which of the rows is dark"
+source = "Reddit user feedback 2026-11-27 (CHANGELOG, Fixed and Added): which of the rows is dark"
 description = "Which rows are dark, in output rows: 0 = the odd rows at a period of 2, 1 = the even rows."
 group = "Alternate-line filter"
 advanced = true
@@ -196,6 +196,6 @@ hard_min = 0.0
 hard_max = 8.0
 hard_why = "a linear light gain; above 8 only clips"
 tag = "E"
-source = "TODO.md item 1: the contrast boost that goes with the black lines (2 restores the mean light of black lines at a period of 2)"
+source = "Reddit user feedback 2026-11-27 (CHANGELOG, Fixed and Added): the contrast boost that goes with the black lines (2 restores the mean light of black lines at a period of 2)"
 description = "Gain on the light of every row, before the dark rows (the contrast boost). 2 restores the mean light of black lines at a period of 2; lit rows clip at the output's white."
 group = "Alternate-line filter"

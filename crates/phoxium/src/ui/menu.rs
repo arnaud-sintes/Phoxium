@@ -325,6 +325,8 @@ pub struct MenuResult {
     pub frame_cap: Option<u32>,
     /// Tearing switched (Display and pacing section).
     pub tearing: Option<bool>,
+    /// Low latency switched (Display and pacing section).
+    pub low_latency: Option<bool>,
     /// Keep-awake switched (Display and pacing section).
     pub keep_awake: Option<bool>,
     /// Max capture rate switched (Display and pacing section).
@@ -1737,6 +1739,9 @@ fn capture_status_row(ui: &Frame, m: &MenuModel<'_>, r: &mut MenuResult) {
 fn performance_rows(ui: &Frame, m: &MenuModel<'_>) {
     theme::kv_row(ui, "Capture", &format!("{:.0} fps", m.state.capture_fps), PALETTE.text);
     theme::kv_row(ui, "Render", &format!("{:.0} fps", m.state.render_fps), PALETTE.text);
+    if let Some(l) = &m.state.latency {
+        theme::kv_row(ui, "Latency", &crate::latency::text(l), PALETTE.text);
+    }
     match &m.state.timings {
         Some(t) => {
             theme::kv_row(ui, "GPU per frame", &format!("{:.3} ms", t.frame_ms), PALETTE.accent);

@@ -744,6 +744,7 @@ fn preview_state() -> UiState {
         }),
         capture_fps: 59.94,
         render_fps: 60.0,
+        latency: None,
         quality: None,
         source: Default::default(),
         profiles: Vec::new(),
@@ -753,6 +754,7 @@ fn preview_state() -> UiState {
         frame_cap: 0,
         tearing: false,
         keep_awake: false,
+        low_latency: false,
         tearing_active: false,
         max_capture_rate: false,
         snapshot_message: None,
@@ -1182,13 +1184,13 @@ fn preset_combo_lists_shipped_then_a_separator_then_user_presets_each_sorted() {
     }
     let library = Library::load(Some(&dir));
     let ids: Vec<String> = library.list().iter().map(|p| p.id.clone()).collect();
-    assert_eq!(ids.len(), 13);
+    assert_eq!(ids.len(), 14);
     assert_eq!(
-        &ids[10..],
+        &ids[11..],
         ["bb-mine", "aa-mine", "zz-mine"],
         "user presets by name: Aa, bb, Zz"
     );
-    assert_eq!(library.user_start(), Some(10));
+    assert_eq!(library.user_start(), Some(11));
     let config = UiConfig {
         presets: library,
         presets_dir: Some(dir.clone()),
@@ -1217,10 +1219,10 @@ fn preset_combo_lists_shipped_then_a_separator_then_user_presets_each_sorted() {
     );
     let separator = rig.ui.item_rect("preset:separator").expect("the separator row");
     assert!(
-        rows[9][1][1] <= separator[0][1] + 0.5 && separator[1][1] <= rows[10][0][1] + 0.5,
+        rows[10][1][1] <= separator[0][1] + 0.5 && separator[1][1] <= rows[11][0][1] + 0.5,
         "the separator {separator:?} sits between the last shipped row {:?} and the first user row {:?}",
-        rows[9],
-        rows[10]
+        rows[10],
+        rows[11]
     );
     // A preview of the open combo (look at it: shipped, a rule, then the user presets with their tag).
     rig.frame(&[(WM_MOUSEMOVE, 0, mouse_lparam(i16::MAX, i16::MAX))]);

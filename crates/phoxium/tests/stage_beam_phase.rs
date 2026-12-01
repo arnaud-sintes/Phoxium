@@ -1,4 +1,4 @@
-//! GPU tests of the scanline phase (TODO item 1; `beam_line_phase_shift` in `shaders/include/beam.glsl`, the
+//! GPU tests of the scanline phase (the 2026-11-27 user feedback, CHANGELOG; `beam_line_phase_shift` in `shaders/include/beam.glsl`, the
 //! oracle `crt_model::interlace::Raster::with_line_phase`), headless, validation on, zero validation messages.
 //!
 //! The finding (user feedback 2026-11-27): a 240p picture on a 480p output has a line pitch of exactly 2 host

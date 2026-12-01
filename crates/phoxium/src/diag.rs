@@ -28,6 +28,8 @@ pub const GAP_MS: f64 = 50.0;
 pub struct IntervalStats {
     pub count: usize,
     pub min_ms: f64,
+    /// The lower median (the value at rank ceil(n / 2)).
+    pub median_ms: f64,
     pub max_ms: f64,
     pub p99_ms: f64,
     pub gaps: usize,
@@ -64,6 +66,7 @@ pub fn stats_of(values: &mut [f64]) -> IntervalStats {
     IntervalStats {
         count: n,
         min_ms: values[0],
+        median_ms: values[(n - 1) / 2],
         max_ms: values[n - 1],
         p99_ms: values[rank - 1],
         gaps: values.iter().filter(|&&v| v > GAP_MS).count(),
@@ -160,6 +163,8 @@ pub struct Log {
     gpu_names: Vec<&'static str>,
     /// The capture path in force and the capture thread's mean copy cost of the second (A29), the last two columns.
     capture_path: (CapturePath, Option<f64>),
+    /// The capture-to-present latency of the second about to be written, the last two columns.
+    latency: Option<IntervalStats>,
 }
 
 /// The columns before the GPU timings; their order never changes (readers index them by position). Column 14
@@ -171,6 +176,15 @@ const BASE_HEADER: &str = "t_s,capture_fps,cap_min_ms,cap_max_ms,cap_p99_ms,cap_
 /// thread's mean copy cost per frame in that second (empty without frames).
 const CAPTURE_COLUMNS: &str = ",capture_path,capture_copy_ms";
 
+/// The columns after the capture path: the median and the p99 of the capture-to-present latency of that second
+/// (`latency.rs`, in ms; empty when no frame carried a timestamp, as for a pattern or a video device).
+const LATENCY_COLUMNS: &str = ",latency_median_ms,latency_p99_ms";
+
+/// The values of [`LATENCY_COLUMNS`], each after a comma.
+fn latency_fields(latency: Option<IntervalStats>) -> String {
+    latency.map_or_else(|| ",,".to_string(), |s| format!(",{:.2},{:.2}", s.median_ms, s.p99_ms))
+}
+
 /// The values of [`CAPTURE_COLUMNS`], each after a comma.
 fn capture_fields((path, copy_ms): (CapturePath, Option<f64>)) -> String {
     format!(",{path},{}", copy_ms.map_or_else(String::new, |ms| format!("{ms:.3}")))
@@ -179,7 +193,10 @@ fn capture_fields((path, copy_ms): (CapturePath, Option<f64>)) -> String {
 /// The CSV header: the fixed columns, then `gpu_frame_ms` and one `gpu_<segment>_ms` per GPU timing
 /// segment (T-21), then the capture path columns, appended so that the earlier columns keep their position.
 pub fn csv_header(gpu_names: &[&str]) -> String {
-    format!("{BASE_HEADER}{}{CAPTURE_COLUMNS}", crate::gpu::csv_columns(gpu_names))
+    format!(
+        "{BASE_HEADER}{}{CAPTURE_COLUMNS}{LATENCY_COLUMNS}",
+        crate::gpu::csv_columns(gpu_names)
+    )
 }
 
 impl Log {
@@ -206,7 +223,13 @@ impl Log {
                 ..Totals::default()
             },
             capture_path: (CapturePath::Cpu, None),
+            latency: None,
         })
+    }
+
+    /// The capture-to-present latency of the second about to be written (`latency.rs`); `None` without a timestamp.
+    pub fn set_latency(&mut self, latency: Option<IntervalStats>) {
+        self.latency = latency;
     }
 
     /// The capture path in force and the copy cost of the second about to be written (A29).
@@ -249,7 +272,7 @@ impl Log {
         let is_source = self.fg.is_source();
         writeln!(
             self.out,
-            "{:.1},{:.1},{:.2},{:.2},{:.2},{},{:.1},{:.2},{:.2},{:.2},{},{},{},{},{}{}{}",
+            "{:.1},{:.1},{:.2},{:.2},{:.2},{},{:.1},{:.2},{:.2},{:.2},{},{},{},{},{}{}{}{}",
             self.start.elapsed().as_secs_f64(),
             cap_fps,
             c.min_ms,
@@ -266,7 +289,8 @@ impl Log {
             exe,
             u8::from(is_source),
             FrameTimings::csv_values(gpu, &self.gpu_names),
-            capture_fields(self.capture_path)
+            capture_fields(self.capture_path),
+            latency_fields(self.latency)
         )?;
         self.out.flush()?;
         let t = &mut self.totals;
@@ -372,11 +396,14 @@ mod tests {
             ["gpu_frame_ms", "gpu_upload_ms", "gpu_decode_ms", "gpu_encode_ms"]
         );
         // A29: the capture path columns come last.
-        assert_eq!(&cols[19..], ["capture_path", "capture_copy_ms"]);
+        assert_eq!(
+            &cols[19..],
+            ["capture_path", "capture_copy_ms", "latency_median_ms", "latency_p99_ms"]
+        );
         // With no timing segments only the frame column is added before them.
         assert_eq!(
             csv_header(&[]),
-            format!("{BASE_HEADER},gpu_frame_ms,capture_path,capture_copy_ms")
+            format!("{BASE_HEADER},gpu_frame_ms,capture_path,capture_copy_ms,latency_median_ms,latency_p99_ms")
         );
     }
 
@@ -400,19 +427,31 @@ mod tests {
         for gpu in [Some(&t), None] {
             for capture in [(CapturePath::Cpu, None), (CapturePath::ZeroCopy, Some(0.125))] {
                 let row = format!(
-                    "{fixed_row}{}{}",
+                    "{fixed_row}{}{}{}",
                     FrameTimings::csv_values(gpu, &names),
-                    capture_fields(capture)
+                    capture_fields(capture),
+                    latency_fields(None)
                 );
                 assert_eq!(row.split(',').count(), csv_header(&names).split(',').count());
             }
         }
+        let stats = IntervalStats {
+            count: 3,
+            median_ms: 8.25,
+            p99_ms: 12.5,
+            ..IntervalStats::default()
+        };
         let row = format!(
-            "{fixed_row}{}{}",
+            "{fixed_row}{}{}{}",
             FrameTimings::csv_values(Some(&t), &names),
-            capture_fields((CapturePath::ZeroCopy, Some(0.125)))
+            capture_fields((CapturePath::ZeroCopy, Some(0.125))),
+            latency_fields(Some(stats))
         );
-        assert!(row.ends_with(",1,0.500,,0.250,0.250,zero-copy,0.125"), "{row}");
+        assert!(
+            row.ends_with(",1,0.500,,0.250,0.250,zero-copy,0.125,8.25,12.50"),
+            "{row}"
+        );
+        assert_eq!(latency_fields(None), ",,", "no timestamp, two empty columns");
         assert!(capture_fields((CapturePath::Cpu, None)).ends_with(",cpu,"));
     }
 

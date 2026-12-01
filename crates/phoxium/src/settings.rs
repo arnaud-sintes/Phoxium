@@ -216,6 +216,11 @@ pub struct OutputState {
     /// surface does not offer it. Menu: Display and pacing.
     #[serde(deserialize_with = "lenient_bool")]
     pub tearing: bool,
+    /// Low latency: after a desktop composition the loop waits a little (at most 4 ms) for a capture frame that is
+    /// due before it draws, instead of drawing the previous one for a whole refresh (`pacing::Arrival`). Off by default.
+    /// Menu: Display and pacing.
+    #[serde(deserialize_with = "lenient_bool")]
+    pub low_latency: bool,
     /// Keep the PC and its display awake while Phoxium runs (`SetThreadExecutionState`): no sleep and no screen
     /// saver during a long game session. Off by default. Menu: Display and pacing.
     #[serde(deserialize_with = "lenient_bool")]
@@ -704,6 +709,7 @@ impl Settings {
         g.output.click_through = false;
         g.output.frame_cap = 0;
         g.output.tearing = false;
+        g.output.low_latency = false;
         g.output.keep_awake = false;
     }
 
@@ -2121,6 +2127,25 @@ mod tests {
         let mut p = Params::default();
         assert_eq!(profile.apply_to(&mut p).len(), 1);
         assert_eq!(p.source_colour_target, SOURCE_COLOUR_TARGET_NONE);
+    }
+
+    /// Low latency (the wait for a due capture frame): off by default, written and read back, absent in files of
+    /// earlier builds, read leniently, and switched off by "Reset everything".
+    #[test]
+    fn low_latency_defaults_off_and_round_trips() {
+        assert!(!Settings::default().global.output.low_latency);
+        let mut s = Settings::default();
+        s.global.output.low_latency = true;
+        let text = s.to_toml().unwrap();
+        assert!(text.contains("low_latency = true"), "{text}");
+        let back: Settings = toml::from_str(&text).unwrap();
+        assert!(back.global.output.low_latency);
+        let old: Settings = toml::from_str("version = 1\n[global.output]\nclick_through = true\n").unwrap();
+        assert!(!old.global.output.low_latency);
+        let odd: Settings = toml::from_str("version = 1\n[global.output]\nlow_latency = \"yes\"\n").unwrap();
+        assert!(!odd.global.output.low_latency);
+        s.reset_everything();
+        assert!(!s.global.output.low_latency);
     }
 
     /// Keep-awake (TODO Low): off by default and in a file of an earlier build (no key), round-trips, a wrong type

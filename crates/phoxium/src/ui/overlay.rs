@@ -44,6 +44,10 @@ pub fn lines(state: &UiState) -> Vec<Row> {
         row("Capture", format!("{:.0} fps", state.capture_fps)),
         row("Render", format!("{:.0} fps", state.render_fps)),
     ];
+    // The capture-to-present latency (median and p99 of the last second), when the source stamps its frames.
+    if let Some(l) = &state.latency {
+        out.push(row("Latency", crate::latency::text(l)));
+    }
     match &state.timings {
         Some(t) => {
             out.push(Row {
@@ -130,6 +134,23 @@ pub fn build(ui: &Frame, rows: &[Row], fonts: &Fonts, display: [f32; 2], last_si
 mod tests {
     use super::*;
     use crate::gpu::{FrameTimings, StageTiming};
+
+    #[test]
+    fn the_latency_row_follows_render_and_shows_only_with_a_timestamp() {
+        assert!(lines(&UiState::default()).iter().all(|r| r.label != "Latency"));
+        let state = UiState {
+            latency: Some(crate::diag::IntervalStats {
+                count: 60,
+                median_ms: 8.3,
+                p99_ms: 11.94,
+                ..Default::default()
+            }),
+            ..UiState::default()
+        };
+        let l = lines(&state);
+        assert_eq!(l[1].label, "Render");
+        assert_eq!(l[2], row("Latency", "8.3 ms (p99 11.9)".into()));
+    }
 
     #[test]
     fn lines_show_fps_gpu_ms_and_px_per_triad() {

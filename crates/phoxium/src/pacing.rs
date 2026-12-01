@@ -107,6 +107,46 @@ impl FrameCap {
     }
 }
 
+/// The longest the loop waits for a capture frame that is due (seconds): a quarter of a 60 Hz refresh.
+const ARRIVAL_MAX_WAIT: f64 = 0.004;
+
+/// Predicts when the next capture frame arrives from the intervals of the last ones, for the low-latency wait
+/// (`[global.output] low_latency`): the loop starts a frame right after a desktop composition, and a source frame
+/// captured by that very composition can reach the capture thread a moment after the loop looked, so it waited a
+/// whole refresh to be drawn (the p99 of the capture-to-present latency was one refresh long, `latency.rs`). When a
+/// frame is due, the loop waits for it a little instead of drawing the previous one again. Times in seconds on any
+/// clock that only goes forward. Pure.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Arrival {
+    last: Option<f64>,
+    interval: Option<f64>,
+}
+
+impl Arrival {
+    /// A capture frame was seen at `t`.
+    pub fn arrived(&mut self, t: f64) {
+        if let Some(last) = self.last {
+            let d = t - last;
+            // A long gap is a pause of the source, not its frame interval: forget it and start again.
+            if d > 0.5 {
+                self.interval = None;
+            } else if d > 0.0 {
+                self.interval = Some(self.interval.map_or(d, |i| 0.8 * i + 0.2 * d));
+            }
+        }
+        self.last = Some(t);
+    }
+
+    /// How long (seconds) to wait at time `t` for the next frame, when one is due: from 0.6 to 1.5 intervals after
+    /// the last one (a quarter of an interval at most, and at most [`ARRIVAL_MAX_WAIT`]); `None` while nothing is known
+    /// or the source is slower than it was (nothing is due).
+    pub fn due_wait(&self, t: f64) -> Option<f64> {
+        let (last, interval) = (self.last?, self.interval?);
+        let since = t - last;
+        (since >= 0.6 * interval && since <= 1.5 * interval).then(|| (0.25 * interval).min(ARRIVAL_MAX_WAIT))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,6 +173,42 @@ mod tests {
             starts.push(t.get());
         }
         starts.windows(2).map(|w| w[1] - w[0]).collect()
+    }
+
+    #[test]
+    fn arrival_waits_only_when_a_frame_is_due() {
+        let mut a = Arrival::default();
+        assert_eq!(a.due_wait(1.0), None, "nothing known yet");
+        // A steady 60 fps source.
+        let step = 1.0 / 60.0;
+        for k in 0..30 {
+            a.arrived(f64::from(k) * step);
+        }
+        let last = 29.0 * step;
+        assert_eq!(a.due_wait(last + 0.2 * step), None, "just after a frame: not due");
+        let w = a.due_wait(last + 0.9 * step).unwrap();
+        assert!((w - (0.25 * step).min(ARRIVAL_MAX_WAIT)).abs() < 1e-9, "{w}");
+        assert!(a.due_wait(last + 1.4 * step).is_some(), "a little late: still due");
+        assert_eq!(
+            a.due_wait(last + 3.0 * step),
+            None,
+            "the source slowed or stopped: no wait"
+        );
+    }
+
+    #[test]
+    fn arrival_caps_the_wait_and_forgets_a_pause() {
+        let mut a = Arrival::default();
+        // A 10 fps source: a quarter of an interval is 25 ms, the wait is capped at 4 ms.
+        for k in 0..10 {
+            a.arrived(f64::from(k) * 0.1);
+        }
+        assert_eq!(a.due_wait(0.9 + 0.09), Some(ARRIVAL_MAX_WAIT));
+        // A pause of a second: the interval is forgotten, the next frames teach it again.
+        a.arrived(2.5);
+        assert_eq!(a.due_wait(2.55), None);
+        a.arrived(2.6);
+        assert!(a.due_wait(2.6 + 0.09).is_some());
     }
 
     #[test]

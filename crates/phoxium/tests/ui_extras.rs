@@ -249,6 +249,7 @@ impl Rig {
             m.params = o.params.or(m.params);
             m.frame_cap = o.frame_cap.or(m.frame_cap);
             m.tearing = o.tearing.or(m.tearing);
+            m.low_latency = o.low_latency.or(m.low_latency);
             m.max_capture_rate = o.max_capture_rate.or(m.max_capture_rate);
             m.snapshot = o.snapshot.or(m.snapshot);
         }
@@ -725,7 +726,8 @@ fn interface_size_resets_and_about() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The Display and pacing section: the frame rate cap combo, the tearing box with the mode in force, and the max
+/// The Display and pacing section: the frame rate cap combo, the tearing box with the mode in force, the low latency
+/// box and the max
 /// capture rate box each hand their value to the app.
 #[test]
 fn display_and_pacing_rows_hand_their_values_to_the_app() {
@@ -745,6 +747,9 @@ fn display_and_pacing_rows_hand_their_values_to_the_app() {
     assert_eq!(rig.take().tearing, Some(true));
     rig.frame(&[]);
     rig.item("tearing:status");
+    rig.tick("low_latency");
+    assert_eq!(rig.take().low_latency, Some(true));
+    rig.frame(&[]);
     rig.tick("max_capture_rate");
     assert_eq!(rig.take().max_capture_rate, Some(true));
     rig.click("snapshot:save");

@@ -18,6 +18,7 @@ pub mod hotkeys;
 pub mod instance;
 pub mod interlace;
 pub mod keyboard_layout;
+pub mod latency;
 pub mod lifecycle;
 pub mod live;
 pub mod modes;

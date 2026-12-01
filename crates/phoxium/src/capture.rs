@@ -110,6 +110,9 @@ pub struct Frame {
     /// The capture session the frame came from (`zerocopy::next_id`, unique in the process): `seq` counts from 1
     /// again in each session.
     pub session: u64,
+    /// When the compositor captured this frame (`Direct3D11CaptureFrame::SystemRelativeTime`: the system clock of
+    /// `latency::qpc_100ns`, in 100 ns units); 0 when the source gives none (a pattern, an image, a video device).
+    pub captured_at: i64,
 }
 
 impl Frame {
@@ -231,6 +234,8 @@ struct Latest {
     data_size: (u32, u32),
     /// Zero-copy: the pool the newest frame was published to.
     pool: Option<Arc<SharedTextures>>,
+    /// `Frame::captured_at` of the newest frame.
+    stamp: i64,
 }
 
 fn path_of(v: u8) -> CapturePath {
@@ -446,6 +451,7 @@ impl Capture {
         into.width = f.width;
         into.height = f.height;
         into.seq = f.seq;
+        into.captured_at = f.stamp;
         into.session = self.session_id;
         into.shared = shared;
         if f.data_seq != 0 {
@@ -527,6 +533,8 @@ impl Shared {
 /// buffer; `None` for a synthetic frame), its texture and the client area.
 struct Pending {
     _frame: Option<Direct3D11CaptureFrame>,
+    /// The frame's `Frame::captured_at`.
+    stamp: i64,
     texture: ID3D11Texture2D,
     crop: (u32, u32, u32, u32),
 }
@@ -551,6 +559,8 @@ struct Worker {
     /// The buffer the CPU copy reads back into, outside the frame lock; swapped with the frame's buffer
     /// ([`Worker::cpu_frame`]), so the render thread never waits for a read-back.
     scratch: Vec<u8>,
+    /// `Frame::captured_at` of the frame being delivered.
+    stamp: i64,
     pending: Option<Pending>,
     /// Zero-copy: the newest captured frame, kept so that a switch to the CPU copy can copy it at once. A window that
     /// does not change sends no new frame, and the CPU path has nothing to copy until one comes (a static source
@@ -588,6 +598,7 @@ impl Worker {
             shared_pool: None,
             last_sample: None,
             scratch: Vec::new(),
+            stamp: 0,
             pending: None,
             last: None,
             was_zero_copy: false,
@@ -600,6 +611,7 @@ impl Worker {
             return Ok(());
         };
         let content = frame.ContentSize()?;
+        self.stamp = frame.SystemRelativeTime().map_or(0, |t| t.Duration);
         let surface = frame.Surface()?;
         let access: IDirect3DDxgiInterfaceAccess = surface.cast()?;
         let texture: ID3D11Texture2D = unsafe { access.GetInterface()? };
@@ -641,12 +653,14 @@ impl Worker {
                 self.was_zero_copy = true;
                 self.last = Some(Pending {
                     _frame: frame.clone(),
+                    stamp: self.stamp,
                     texture: texture.clone(),
                     crop,
                 });
                 if self.zero_copy(&texture, crop).is_some() {
                     self.pending = Some(Pending {
                         _frame: frame,
+                        stamp: self.stamp,
                         texture,
                         crop,
                     });
@@ -680,6 +694,7 @@ impl Worker {
         self.scratch = std::mem::replace(&mut out.data, buf);
         out.width = crop.2;
         out.height = crop.3;
+        out.stamp = self.stamp;
         out.seq += 1;
         out.data_seq = out.seq;
         out.data_size = (crop.2, crop.3);
@@ -783,6 +798,7 @@ impl Worker {
                 "a shared slot changed state while it was written",
             ));
         }
+        out.stamp = self.stamp;
         out.seq = seq;
         out.width = cw;
         out.height = ch;
@@ -810,6 +826,7 @@ impl Worker {
             if self.pending.is_none() {
                 if let Some(l) = last {
                     self.shared_pool = None;
+                    self.stamp = l.stamp;
                     if let Err(e) = self.cpu_frame(&l.texture, l.crop) {
                         eprintln!("warning: capture: the CPU copy of the newest frame failed: {e}");
                     }
@@ -817,6 +834,7 @@ impl Worker {
             }
         }
         let Some(p) = self.pending.take() else { return };
+        self.stamp = p.stamp;
         if cpu {
             self.shared_pool = None;
             if let Err(e) = self.cpu_frame(&p.texture, p.crop) {

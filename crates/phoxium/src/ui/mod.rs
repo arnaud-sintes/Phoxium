@@ -86,6 +86,9 @@ pub struct UiState {
     pub timings: Option<FrameTimings>,
     pub capture_fps: f64,
     pub render_fps: f64,
+    /// The capture-to-present latency of the last second (`latency.rs`): count, median, p99; `None` while no frame
+    /// carried a timestamp (a pattern, an image, a video device).
+    pub latency: Option<crate::diag::IntervalStats>,
     /// The quality tier in force when the automatic drop lowered it (T-48, OUT-6), e.g. `fast (auto, selected
     /// standard)`; shown by the overlay. `None` while the selected tier is in force.
     pub quality: Option<String>,
@@ -103,6 +106,8 @@ pub struct UiState {
     pub frame_cap: u32,
     /// `[global.output] tearing` as asked.
     pub tearing: bool,
+    /// `[global.output] low_latency`: wait for a due capture frame before drawing (Display and pacing section).
+    pub low_latency: bool,
     /// `[global.output] keep_awake`: the PC is kept awake while the output runs.
     pub keep_awake: bool,
     /// Whether the swapchain presents without waiting for the vertical blank now (false when the surface offers no
@@ -306,6 +311,8 @@ pub struct UiOutput {
     pub frame_cap: Option<u32>,
     /// Tearing switched in the Display and pacing section.
     pub tearing: Option<bool>,
+    /// Low latency switched in the Display and pacing section.
+    pub low_latency: Option<bool>,
     /// Keep-awake switched in the Display and pacing section.
     pub keep_awake: Option<bool>,
     /// Max capture rate switched in the Display and pacing section.
@@ -1460,6 +1467,10 @@ impl UiPass for Ui {
             if let Some(on) = r.keep_awake {
                 self.out.keep_awake = Some(on);
                 self.state.keep_awake = on;
+            }
+            if let Some(on) = r.low_latency {
+                self.out.low_latency = Some(on);
+                self.state.low_latency = on;
             }
             if let Some(on) = r.tearing {
                 self.out.tearing = Some(on);

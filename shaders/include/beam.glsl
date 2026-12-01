@@ -154,7 +154,7 @@ struct BeamRaster {
 
 #include "interlace.glsl"
 
-// Scanline phase (TODO item 1; crt_model::interlace::Raster::with_line_phase): the shift (raster px, down) of the
+// Scanline phase (the 2026-11-27 user feedback, CHANGELOG; crt_model::interlace::Raster::with_line_phase): the shift (raster px, down) of the
 // whole raster from the centred one whose first line centre is `first`. Automatic (`beam_line_phase_auto`): at a
 // pitch of 2 host pixels (within 1 %) the line centres of the centred raster fall on pixel row boundaries (both
 // rows of a line equally lit, no dark gap), so the raster moves by delta = 0.5 - fract(first) in (-0.5, 0.5] to
@@ -167,7 +167,7 @@ float beam_line_phase_shift(float first, float pitch) {
     return s + params.beam_line_phase * pitch;
 }
 
-// Alternate-line filter (TODO item 1b; crt_model::beam::line_filter_gain; not physical, off by default): the
+// Alternate-line filter (the 2026-11-27 user feedback, alternate lines (CHANGELOG); crt_model::beam::line_filter_gain; not physical, off by default): the
 // factor on the light of the host pixel q, by its row in the output (the tube image's row plus the tube rectangle's
 // top): `linefilter_gain`, times 1 - `linefilter_depth` on the rows with (row + phase) mod period = period - 1.
 // Exactly 1 while it is off.

@@ -559,6 +559,8 @@ pub fn run() -> Res<()> {
     }
     let start = Instant::now();
     let mut stat_time = Instant::now();
+    // Capture-to-present latencies of the frames presented this second (`latency.rs`).
+    let mut latency_window = crate::latency::Window::default();
     let (mut renders, mut last_captured) = (0u32, 0u64);
     let mut fresh = true; // upload the first frame
     let mut detector = scaling::Detector::default();
@@ -755,6 +757,9 @@ pub fn run() -> Res<()> {
     let mut pacer = crate::pacing::Pacer::default();
     // The frame rate cap (`[global.output] frame_cap`): extra composition waits after the pacer's one.
     let mut frame_cap = crate::pacing::FrameCap::default();
+    // Low latency (`[global.output] low_latency`): wait a little for a capture frame that is due (`pacing::Arrival`).
+    let mut arrival = crate::pacing::Arrival::default();
+    let mut seen_captured = 0u64;
     // Snapshots (hotkey, menu buttons, `--snapshot`): asked before the render, delivered after the frame that carried it.
     let mut snapshot_from_menu: Option<crate::snapshot::Kind> = None;
     let mut snapshot_kind: Option<crate::snapshot::Kind> = None;
@@ -785,6 +790,25 @@ pub fn run() -> Res<()> {
                     crate::pacing::wait_for_composition,
                     std::thread::sleep,
                 );
+                if live.low_latency() {
+                    if let Some(c) = &capture {
+                        let n = c.frames_captured();
+                        if n > seen_captured {
+                            arrival.arrived(start.elapsed().as_secs_f64());
+                            seen_captured = n;
+                        } else if let Some(w) = arrival.due_wait(start.elapsed().as_secs_f64()) {
+                            let deadline = Instant::now() + Duration::from_secs_f64(w);
+                            while c.frames_captured() <= seen_captured && Instant::now() < deadline {
+                                std::thread::sleep(Duration::from_micros(200));
+                            }
+                            let n = c.frames_captured();
+                            if n > seen_captured {
+                                arrival.arrived(start.elapsed().as_secs_f64());
+                                seen_captured = n;
+                            }
+                        }
+                    }
+                }
             }
             if !output::pump() {
                 break;
@@ -1546,6 +1570,7 @@ pub fn run() -> Res<()> {
             renderer.set_tearing(live.tearing());
             ui_state.frame_cap = live.frame_cap();
             ui_state.tearing = live.tearing();
+            ui_state.low_latency = live.low_latency();
             ui_state.keep_awake = live.keep_awake();
             output::set_keep_awake(live.keep_awake());
             ui_state.tearing_active = renderer.tearing_active();
@@ -1654,6 +1679,9 @@ pub fn run() -> Res<()> {
             }
             if let Some(cap) = changes.frame_cap {
                 live.set_frame_cap(cap);
+            }
+            if let Some(on) = changes.low_latency {
+                live.set_low_latency(on);
             }
             if let Some(on) = changes.tearing {
                 live.set_tearing(on);
@@ -1964,6 +1992,9 @@ pub fn run() -> Res<()> {
                 // Only a GPU error (a lost device or surface, no memory, an unsupported device) ends the session; any other
                 // error is about this frame (a captured picture the GPU cannot take, an allocation for a size): the frame
                 // is skipped, said once, and the next one gets its chance (the output stays responsive).
+                // The capture timestamp of the frame this render carries (a repeat of a frame carries none: its
+                // latency was counted at its first present).
+                let carried_stamp = if fresh { frame.captured_at } else { 0 };
                 let status = match renderer.render_source(upload, view, out_size, Some(&mut ui)) {
                     Ok(s) => {
                         last_render_error = None;
@@ -2018,6 +2049,7 @@ pub fn run() -> Res<()> {
                     }
                     renders += 1;
                     rendered_total = rendered_total.saturating_add(1);
+                    latency_window.record(carried_stamp);
                     if let Some(l) = log.as_mut() {
                         l.tick(captured_base + capture.as_ref().map_or(0, |c| c.frames_captured()));
                     }
@@ -2146,8 +2178,11 @@ pub fn run() -> Res<()> {
                     capture.is_some(),
                     copy.map(|(mean, _, _)| mean),
                 );
+                let latency = latency_window.take();
+                ui_state.latency = latency;
                 if let Some(l) = log.as_mut() {
                     l.set_capture(capture_mode.active(), copy.map(|(mean, _, _)| mean));
+                    l.set_latency(latency);
                 }
                 // A diagnostics log that cannot be written is closed with a warning; the session goes on.
                 let log_failed = log
@@ -2195,6 +2230,14 @@ pub fn run() -> Res<()> {
                     );
                     if let Some(g) = &gpu {
                         println!("  {}", g.stats_line());
+                    }
+                    if let Some(l) = &latency {
+                        println!(
+                            "  latency capture to present: {} over {} frames (max {:.1} ms; + the GPU time, + up to one refresh to the screen)",
+                            crate::latency::text(l),
+                            l.count,
+                            l.max_ms
+                        );
                     }
                     // A29: the capture path and the capture thread's copy cost per frame.
                     println!(

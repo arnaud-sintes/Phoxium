@@ -123,7 +123,7 @@ pub fn scanline_row_mean(currents: &[f64], first: f64, pitch: f64, profile: &Sca
     sum * pitch / (y1 - y0)
 }
 
-/// The alternate-line filter's factor on the light of output row `row` (TODO item 1b, `beam_line_filter` in
+/// The alternate-line filter's factor on the light of output row `row` (the 2026-11-27 user feedback, alternate lines (CHANGELOG), `beam_line_filter` in
 /// `beam.glsl`; not physical): `gain`, times `1 - depth` on the rows with `(row + phase) mod period = period - 1`
 /// (`period` is 2 to 4 output rows, one dark row in each). `depth` is clamped to [0, 1] and `period` to [2, 4].
 pub fn line_filter_gain(row: i64, period: i64, phase: i64, depth: f64, gain: f64) -> f64 {
