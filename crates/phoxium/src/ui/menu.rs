@@ -1425,7 +1425,7 @@ fn multiplier_combo(
 ) -> Option<crate::scaling::Multiplier> {
     let mut picked = None;
     ui.set_next_item_width(width);
-    if let Some(_combo) = ui.begin_combo(format!("##{key}"), preview) {
+    if let Some(_combo) = ui.begin_combo_with_flags(format!("##{key}"), preview, preset_combo_options()) {
         for (i, (text, value)) in items.iter().enumerate() {
             let selected = *value == current;
             if ui
@@ -1445,6 +1445,140 @@ fn multiplier_combo(
     picked
 }
 
+/// Native sizes of common sources, offered by "Common sizes" when they fit the picture area: (label, width, height).
+const COMMON_SIZES: &[(&str, u32, u32)] = &[
+    ("Game Boy 160 \u{00D7} 144", 160, 144),
+    ("GBA 240 \u{00D7} 160", 240, 160),
+    ("Master System 256 \u{00D7} 192", 256, 192),
+    ("SNES, Mega Drive 256 \u{00D7} 224", 256, 224),
+    ("NES, SNES 256 \u{00D7} 240", 256, 240),
+    ("DOS 320 \u{00D7} 200", 320, 200),
+    ("Mega Drive 320 \u{00D7} 224", 320, 224),
+    ("240p 320 \u{00D7} 240", 320, 240),
+    ("Neo Geo 304 \u{00D7} 224", 304, 224),
+    ("CPS 384 \u{00D7} 224", 384, 224),
+    ("480p 640 \u{00D7} 480", 640, 480),
+];
+
+/// One integer slider of the declared size: the label, the slider (drag, Ctrl+click to type) and its value. Returns the
+/// new value asked for.
+fn declared_int_row(ui: &Frame, r: &mut MenuResult, key: &str, label: &str, value: u32, max: u32) -> Option<u32> {
+    let width = theme::row_label(ui, label);
+    let spacing = ui.clone_style().item_spacing()[0];
+    let value_w = ui.calc_text_size("00000 px")[0];
+    let track = (width - value_w - spacing).max(40.0);
+    let mut v = value.min(max).max(1) as i32;
+    let mut asked = None;
+    if theme::slider_ex(
+        ui,
+        &format!("##{key}"),
+        &mut v,
+        1,
+        max.max(1) as i32,
+        track,
+        false,
+        "%d",
+    ) {
+        asked = Some(v.max(1) as u32);
+    }
+    record(ui, r, key);
+    ui.same_line();
+    theme::text_right(ui, PALETTE.text, &format!("{value} px"));
+    asked
+}
+
+/// One factor slider of the declared size: captured pixels per native pixel. Returns the new factor asked for.
+fn declared_factor_row(ui: &Frame, r: &mut MenuResult, key: &str, label: &str, value: f64) -> Option<f64> {
+    let width = theme::row_label(ui, label);
+    let spacing = ui.clone_style().item_spacing()[0];
+    let value_w = ui.calc_text_size("x00.00")[0];
+    let track = (width - value_w - spacing).max(40.0);
+    let mut v = (value as f32).clamp(1.0, 16.0);
+    let mut asked = None;
+    if theme::slider_ex(ui, &format!("##{key}"), &mut v, 1.0f32, 16.0f32, track, false, "%.2f") {
+        asked = Some(f64::from(v));
+    }
+    record(ui, r, key);
+    ui.same_line();
+    theme::text_right(ui, PALETTE.text, &format!("x{value:.2}"));
+    asked
+}
+
+/// The rows of a declared native size (the Declared choice of the Scaling multiplier): the width and the height of the
+/// native raster and the factor (captured pixels per native pixel) are one choice seen two ways, the factor being the
+/// picture area over the size: moving one moves the other. Linked (the same factor on both axes, the default) a width or a
+/// factor change moves the height too; with "Separate X and Y" the axes are free. A common size can be picked. The size
+/// is never larger than the picture area (no upscaling).
+fn declared_rows(ui: &Frame, m: &mut MenuModel<'_>, r: &mut MenuResult, a: &super::AttachedView, native: (u32, u32)) {
+    use crate::scaling::{
+        declared_multiplier, linked_native_from_height, linked_native_from_width, native_for_multiplier, Multiplier,
+    };
+    let area = a.region;
+    if area.0 == 0 || area.1 == 0 {
+        return;
+    }
+    let split = *m.split_multiplier || !Multiplier::Declared(native.0, native.1).declared_linked(area);
+    let (mx, my) = declared_multiplier(area, native);
+    let mut asked: Option<(u32, u32)> = None;
+    if let Some(w) = declared_int_row(ui, r, "source:native_w", "Native width", native.0, area.0) {
+        asked = Some(if split {
+            (w, native.1)
+        } else {
+            linked_native_from_width(area, w)
+        });
+    }
+    if let Some(h) = declared_int_row(ui, r, "source:native_h", "Native height", native.1, area.1) {
+        asked = Some(if split {
+            (native.0, h)
+        } else {
+            linked_native_from_height(area, h)
+        });
+    }
+    if split {
+        if let Some(f) = declared_factor_row(ui, r, "source:native_fx", "Factor across", mx) {
+            asked = Some((native_for_multiplier(area, (f, my)).0, native.1));
+        }
+        if let Some(f) = declared_factor_row(ui, r, "source:native_fy", "Factor down", my) {
+            asked = Some((native.0, native_for_multiplier(area, (mx, f)).1));
+        }
+    } else if let Some(f) = declared_factor_row(ui, r, "source:native_f", "Factor", mx) {
+        asked = Some(native_for_multiplier(area, (f, f)));
+    }
+    let items: Vec<(String, Multiplier)> = COMMON_SIZES
+        .iter()
+        .filter(|(_, w, h)| *w <= area.0 && *h <= area.1)
+        .map(|(label, w, h)| ((*label).to_string(), Multiplier::Declared(*w, *h)))
+        .collect();
+    if !items.is_empty() {
+        let width = theme::row_label(ui, "Common sizes");
+        let current = Multiplier::Declared(native.0, native.1);
+        if let Some(Multiplier::Declared(w, h)) =
+            multiplier_combo(ui, r, "source:native_common", "Pick a size...", &items, current, width)
+        {
+            asked = Some((w, h));
+        }
+    }
+    if let Some((w, h)) = asked {
+        let (w, h) = (w.clamp(1, area.0), h.clamp(1, area.1));
+        r.source = Some(super::SourceAction::SetMultiplier(Multiplier::Declared(w, h)));
+    }
+    theme::with_font(ui, None, METRICS.font_small, || {
+        ui.set_cursor_pos_x(ui.cursor_pos()[0] + theme::label_width(ui));
+        ui.text_colored(
+            PALETTE.text_muted,
+            format!(
+                "{} \u{00D7} {} native pixels from {} \u{00D7} {} captured, {}",
+                native.0,
+                native.1,
+                area.0,
+                area.1,
+                crate::scaling::declared_multiplier_text(area, native)
+            ),
+        );
+    });
+    record(ui, r, "source:native_note");
+}
+
 /// Source scaling multiplier: Auto (the detected factor), None (the capture is native) or x1 to x10, with the
 /// detected factor next to it and a hint when a forced value disagrees; (Advanced) X and Y separately.
 fn multiplier_rows(ui: &Frame, m: &mut MenuModel<'_>, r: &mut MenuResult, a: &super::AttachedView) {
@@ -1457,6 +1591,7 @@ fn multiplier_rows(ui: &Frame, m: &mut MenuModel<'_>, r: &mut MenuResult, a: &su
         Multiplier::Auto => format!("Auto ({detected_text})"),
         Multiplier::None => "None (native, x1)".to_string(),
         Multiplier::Manual(x, y) => Multiplier::pair_text((x, y)),
+        Multiplier::Declared(w, h) => format!("Declared {w} \u{00D7} {h}"),
     };
     let split = *m.split_multiplier || !current.linked();
     let mut items = vec![
@@ -1464,14 +1599,24 @@ fn multiplier_rows(ui: &Frame, m: &mut MenuModel<'_>, r: &mut MenuResult, a: &su
         ("None (native, x1)".to_string(), Multiplier::None),
     ];
     items.extend((1..=MAX_MULTIPLIER).map(|k| (format!("x{k}"), Multiplier::Manual(k, k))));
+    // The declared size starts from the native raster in force (the same picture), within the picture area.
+    let declared_item = match current {
+        Multiplier::Declared(..) => current,
+        _ => Multiplier::Declared(
+            a.native.0.clamp(1, a.region.0.max(1)),
+            a.native.1.clamp(1, a.region.1.max(1)),
+        ),
+    };
+    items.push(("Declared size...".to_string(), declared_item));
     let width = theme::row_label(ui, "Scaling multiplier");
     let picked = multiplier_combo(ui, r, "source:multiplier", &preview, &items, current, width);
     if ui.is_item_hovered() {
         theme::tooltip(
             ui,
-            "The integer factor the game is enlarged by in its window (a 256 \u{00D7} 224 game shown at x3). \
-             Auto finds it from the picture; None takes the capture as the game's own pixels; x1 to x10 forces \
-             it. Stored for this program.",
+            "The factor the game is enlarged by in its window (a 256 \u{00D7} 224 game shown at x3). Auto finds a whole \
+             factor from the picture; None takes the capture as the game's own pixels; x1 to x10 forces a whole \
+             factor; Declared size takes the native size you give (the factor may be fractional: x4.5, a 1000 \
+             \u{00D7} 800 window declared as 320 \u{00D7} 240) and resamples the picture to it. Stored for this program.",
         );
     }
     if let Some(v) = picked {
@@ -1487,11 +1632,24 @@ fn multiplier_rows(ui: &Frame, m: &mut MenuModel<'_>, r: &mut MenuResult, a: &su
         ui.text_colored(note.0, &note.1);
     });
     record(ui, r, "source:multiplier_note");
+    if let Multiplier::Declared(w, h) = current {
+        declared_rows(ui, m, r, a, (w, h));
+    }
     if *m.advanced {
-        if ui.checkbox("Separate X and Y", m.split_multiplier) && !*m.split_multiplier && !current.linked() {
+        if ui.checkbox("Separate X and Y", m.split_multiplier)
+            && !*m.split_multiplier
+            && !current.declared_linked(a.region)
+        {
             // Linking again: both axes take the horizontal factor.
-            if let Multiplier::Manual(x, _) = current {
-                r.source = Some(super::SourceAction::SetMultiplier(Multiplier::manual(x, x)));
+            match current {
+                Multiplier::Manual(x, _) => {
+                    r.source = Some(super::SourceAction::SetMultiplier(Multiplier::manual(x, x)));
+                }
+                Multiplier::Declared(w, _) => {
+                    let (w, h) = crate::scaling::linked_native_from_width(a.region, w);
+                    r.source = Some(super::SourceAction::SetMultiplier(Multiplier::Declared(w, h)));
+                }
+                _ => {}
             }
         }
         record(ui, r, "source:split");
@@ -1502,7 +1660,7 @@ fn multiplier_rows(ui: &Frame, m: &mut MenuModel<'_>, r: &mut MenuResult, a: &su
             );
         }
     }
-    if split && (*m.advanced || !current.linked()) {
+    if split && (*m.advanced || !current.linked()) && !matches!(current, Multiplier::Declared(..)) {
         let base = current.divisor().or(a.detected).unwrap_or((1, 1));
         let axis_items = |axis: usize| -> Vec<(String, Multiplier)> {
             (1..=MAX_MULTIPLIER)

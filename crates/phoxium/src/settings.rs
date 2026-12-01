@@ -516,6 +516,9 @@ pub struct SourceProfile {
     /// The look of this program (`[source.look]`): its own preset and overrides, in force while it is attached. Kept
     /// out of every source-settings copy ([`crate::profiles::as_default`], [`crate::profiles::copy_to`]).
     pub look: Option<LookProfile>,
+    /// `declared` divisor mode: the native size (width, height) of the upright picture the user declared (TODO "declared
+    /// native raster"); the picture area is resampled to it. Set with the Source section's Scaling multiplier.
+    pub native: Option<[u32; 2]>,
 }
 
 /// The parameters a [`SourceProfile`] can set ([`SourceProfile::apply_to`]).
@@ -657,6 +660,12 @@ impl SourceProfile {
         let h = self.divisor.filter(|&d| d >= 1)?;
         let v = self.divisor_v.unwrap_or(h);
         (v >= 1).then_some((h, v))
+    }
+
+    /// The declared native size (`native`), `None` when unset or with a side of 0.
+    pub fn native_pair(&self) -> Option<(u32, u32)> {
+        let [w, h] = self.native?;
+        (w >= 1 && h >= 1).then_some((w, h))
     }
 }
 
@@ -1309,6 +1318,7 @@ mod tests {
             pixel_size: Some(2.5),
             picture_area: Some("manual".into()),
             crop_client: Some([640, 480]),
+            native: Some([320, 240]),
             look: Some(LookProfile {
                 preset: "pvm-20m4u".into(),
                 overrides: BTreeMap::from([

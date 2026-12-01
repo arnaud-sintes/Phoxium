@@ -144,6 +144,85 @@ pub fn filter(
     acc.map(|a| (a / sum).clamp(0.0, 1.0))
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Declared native raster (a fractional block): the capture is `block` captured texels per native pixel, not
+// necessarily a whole number (a 256 x 144 game shown at 4.5x in a 1152 x 648 window, a 320 x 240 raster declared on a
+// 1000 x 800 capture). Native pixel `b` covers the footprint `[start, start + block)` of its axis, with
+// `start = origin + b x block`, centred on `c = start + block / 2`. Everything above is the case of a whole `block`, and
+// these functions give the same values there (`Point` reads the texel `floor(c)`, the kernels weigh the texel centres
+// by `(s + 0.5 - c) / block`), except that the box is the coverage of the footprint (a texel half inside counts
+// half), which is the mean of the footprint and is 1 or 0 per texel for a whole block.
+
+/// The footprint coverage of texel `s` on one axis: the length of `[s, s + 1)` inside `[start, start + block)`.
+#[must_use]
+pub fn coverage(s: i64, start: f64, block: f64) -> f64 {
+    let lo = (s as f64).max(start);
+    let hi = ((s + 1) as f64).min(start + block);
+    (hi - lo).max(0.0)
+}
+
+/// The weight of texel `s` on one axis for the footprint starting at `start`: the coverage for the box, else the
+/// kernel at the distance of the texel centre from the footprint centre, in native pixels.
+#[must_use]
+pub fn axis_weight_f(kind: Kind, s: i64, start: f64, block: f64) -> f64 {
+    match kind {
+        Kind::Box => coverage(s, start, block),
+        _ => weight(kind, ((s as f64) + 0.5 - (start + block * 0.5)) / block),
+    }
+}
+
+/// The texels `lo..=hi` of one axis the kernel covers for the footprint starting at `start`: the texel `floor(c)`
+/// of the centre `c = start + block / 2`, plus and minus `ceil(r x block)`, limited to [`MAX_TEXELS`] each side.
+#[must_use]
+pub fn window_f(kind: Kind, start: f64, block: f64) -> (i64, i64) {
+    let centre = start + block * 0.5;
+    let reach = ((radius(kind) * block).ceil() as i64).clamp(0, MAX_TEXELS);
+    let c = centre.floor() as i64;
+    (c - reach, c + reach)
+}
+
+/// The filtered code values of the native pixel whose footprint starts at `start` (texels, per axis) with `block`
+/// texels per native pixel (per axis), from `fetch` clamped into `area` as in [`filter`]. `Point`, and a block of 1
+/// on both axes, read the one texel `floor(start + block / 2)`.
+#[must_use]
+pub fn filter_f(
+    kind: Kind,
+    start: (f64, f64),
+    block: (f64, f64),
+    area: ((i64, i64), (i64, i64)),
+    fetch: &dyn Fn(i64, i64) -> [f64; 3],
+) -> [f64; 3] {
+    let at = |x: i64, y: i64| fetch(x.clamp(area.0 .0, area.1 .0), y.clamp(area.0 .1, area.1 .1));
+    let centre = |s: f64, b: f64| (s + b * 0.5).floor() as i64;
+    if kind == Kind::Point || block == (1.0, 1.0) {
+        return at(centre(start.0, block.0), centre(start.1, block.1));
+    }
+    let (xlo, xhi) = window_f(kind, start.0, block.0);
+    let (ylo, yhi) = window_f(kind, start.1, block.1);
+    let (mut acc, mut sum) = ([0.0; 3], 0.0);
+    for y in ylo..=yhi {
+        let wy = axis_weight_f(kind, y, start.1, block.1);
+        if wy == 0.0 {
+            continue;
+        }
+        for x in xlo..=xhi {
+            let w = wy * axis_weight_f(kind, x, start.0, block.0);
+            if w == 0.0 {
+                continue;
+            }
+            let v = at(x, y);
+            for c in 0..3 {
+                acc[c] += w * v[c];
+            }
+            sum += w;
+        }
+    }
+    if sum.abs() < 1e-12 {
+        return at(centre(start.0, block.0), centre(start.1, block.1));
+    }
+    acc.map(|a| (a / sum).clamp(0.0, 1.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,6 +333,100 @@ mod tests {
                 assert_eq!(v, [0.0; 3], "{kind:?} at {start:?}");
             }
         }
+    }
+
+    /// A whole block gives the integer functions' values for every kernel; the box coverage of a whole block is 1
+    /// inside and 0 outside.
+    #[test]
+    fn a_whole_block_is_the_integer_case() {
+        let fetch = |x: i64, y: i64| {
+            [
+                ((x * 7 + y * 3) % 11) as f64 / 11.0,
+                ((x + 2 * y) % 5) as f64 / 5.0,
+                0.25,
+            ]
+        };
+        let area = ((0, 0), (63, 63));
+        for kind in [
+            Kind::Point,
+            Kind::Box,
+            Kind::Triangle,
+            Kind::Lanczos2,
+            Kind::Lanczos3,
+            Kind::Sinc,
+        ] {
+            for (div, start) in [((3, 3), (9, 12)), ((4, 2), (8, 6)), ((1, 1), (5, 5)), ((2, 3), (10, 9))] {
+                let want = filter(kind, start, div, area, &fetch);
+                let got = filter_f(
+                    kind,
+                    (start.0 as f64, start.1 as f64),
+                    (div.0 as f64, div.1 as f64),
+                    area,
+                    &fetch,
+                );
+                for c in 0..3 {
+                    assert!(close(got[c], want[c], 1e-12), "{kind:?} {div:?}: {got:?} vs {want:?}");
+                }
+            }
+        }
+        assert_eq!(
+            (coverage(8, 8.0, 3.0), coverage(10, 8.0, 3.0), coverage(11, 8.0, 3.0)),
+            (1.0, 1.0, 0.0)
+        );
+    }
+
+    /// A fractional block: the box is the mean of the footprint with the edge texels weighted by their coverage
+    /// (4.5 texels from 10.25: the texel 10 counts 0.75, 11 to 13 count 1, 14 counts 0.75), the point takes the texel
+    /// at the footprint centre, and a nearest-neighbour upscale at x4.5 is recovered exactly by the point.
+    #[test]
+    fn a_fractional_block_weighs_the_edge_texels_by_coverage() {
+        assert!(close(coverage(10, 10.25, 4.5), 0.75, 1e-12));
+        assert!(close(coverage(14, 10.25, 4.5), 0.75, 1e-12));
+        assert!(close(coverage(15, 10.25, 4.5), 0.0, 1e-12));
+        let ramp = |x: i64, _: i64| [x as f64 / 32.0, 0.0, 0.0];
+        let b = filter_f(Kind::Box, (10.25, 0.0), (4.5, 1.0), ((0, 0), (63, 63)), &ramp);
+        // The coverage-weighted mean of the texel values 10..=14 (weights 0.75, 1, 1, 1, 0.75) is 12 (symmetric).
+        assert!(close(b[0], 12.0 / 32.0, 1e-12), "{b:?}");
+        // A 4.5x nearest-neighbour upscale of the native values n: texel x shows native floor(x / 4.5).
+        let native = |n: i64| [((n * 37) % 100) as f64 / 100.0, 0.5, 0.25];
+        let upscaled =
+            |x: i64, y: i64| native(((x as f64) / 4.5).floor() as i64 * 3 + ((y as f64) / 4.5).floor() as i64);
+        for bx in 0..8 {
+            for by in 0..6 {
+                let start = (bx as f64 * 4.5, by as f64 * 4.5);
+                let got = filter_f(Kind::Point, start, (4.5, 4.5), ((0, 0), (63, 63)), &upscaled);
+                assert_eq!(got, native(bx * 3 + by), "native pixel ({bx}, {by})");
+            }
+        }
+    }
+
+    /// A flat region stays flat under every kernel at a fractional block, the picture area edge repeats, and the
+    /// window is limited as in the integer case.
+    #[test]
+    fn a_fractional_block_keeps_flat_flat_and_the_area_closed() {
+        let flat = |_: i64, _: i64| [0.4, 0.6, 0.2];
+        for kind in [Kind::Box, Kind::Triangle, Kind::Lanczos2, Kind::Lanczos3, Kind::Sinc] {
+            let v = filter_f(kind, (8.3, 7.1), (3.6, 2.5), ((0, 0), (63, 63)), &flat);
+            for (a, b) in v.iter().zip([0.4, 0.6, 0.2]) {
+                assert!(close(*a, b, 1e-12), "{kind:?}");
+            }
+        }
+        let fetch = |x: i64, y: i64| {
+            if (8..=23).contains(&x) && (4..=11).contains(&y) {
+                [0.0; 3]
+            } else {
+                [1.0; 3]
+            }
+        };
+        for kind in [Kind::Box, Kind::Triangle, Kind::Lanczos2, Kind::Lanczos3, Kind::Sinc] {
+            for start in [(8.0, 4.0), (20.5, 8.5)] {
+                let v = filter_f(kind, start, (3.5, 3.5), ((8, 4), (23, 11)), &fetch);
+                assert_eq!(v, [0.0; 3], "{kind:?} at {start:?}");
+            }
+        }
+        let (lo, hi) = window_f(Kind::Lanczos3, 100.0, 8.5);
+        assert_eq!((hi - lo) / 2, MAX_TEXELS);
+        assert_eq!(window_f(Kind::Box, 0.0, 4.5), (2 - 3, 2 + 3));
     }
 
     /// The window is limited to 16 texels each side: a lanczos3 at a divisor of 8 would want 24.

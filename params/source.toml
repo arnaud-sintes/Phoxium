@@ -199,10 +199,10 @@ stage = "source"
 type = "enum"
 unit = "1"
 default = "auto"
-values = ["auto", "manual", "none"]
+values = ["auto", "manual", "none", "declared"]
 tag = "E"
-source = "QUESTIONS SRC-2 and PLAN D-13: integer upscale of the source detected (src/scaling.rs), given (--divisor or the source profile), or none"
-description = "How the native raster is recovered from an upscaled source. auto: the integer factor is detected from the first informative frames. manual: the divisor of the command line or of the source profile. none: the captured pixels are the native raster (divisor 1)."
+source = "QUESTIONS SRC-2 and PLAN D-13: integer upscale of the source detected (src/scaling.rs), given (--divisor or the source profile), or none; declared: the native size given by the user (owner decision 2026-12-01, reverses the integer-only rule for an explicit choice)"
+description = "How the native raster is recovered from an upscaled source. auto: the integer factor is detected from the first informative frames. manual: the divisor of the command line or of the source profile. none: the captured pixels are the native raster (divisor 1). declared: the native size (width and height) given by the user, the picture area resampled to it with the pre-filter, a whole number of captured pixels per native pixel or not (4.5x, a 1000 x 800 capture declared 320 x 240); never larger than the picture area."
 group = "Source"
 advanced = true
 

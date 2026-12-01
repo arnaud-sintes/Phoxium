@@ -61,6 +61,21 @@ pub fn parse_divisor(s: &str) -> Result<(u32, u32), String> {
     }
 }
 
+/// Parses "WxH" into a declared native size (both at least 1).
+pub fn parse_native(s: &str) -> Result<(u32, u32), String> {
+    let parse = |p: &str| {
+        p.trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|&n| n >= 1)
+            .ok_or_else(|| format!("bad native size \"{s}\" (expected WxH, for example 320x240)"))
+    };
+    match s.split_once(['x', 'X']) {
+        Some((a, b)) => Ok((parse(a)?, parse(b)?)),
+        None => Err(format!("bad native size \"{s}\" (expected WxH, for example 320x240)")),
+    }
+}
+
 /// What the app captures and how it recovers the native raster (T-96), resolved from the crop and
 /// divisor modes (`source_crop_mode`, `source_divisor_mode`) and the manual values (command line, else the
 /// source profile).
@@ -70,20 +85,36 @@ pub struct SourceMap {
     pub client_area: bool,
     /// Manual crop rectangle inside the captured area (`manual`).
     pub crop: Option<Rect>,
-    /// Fixed divisor (`manual`; `none` gives 1 x 1), `None` = detected.
+    /// Fixed divisor (`manual`; `none` gives 1 x 1), `None` = detected (or declared, see `native`).
     pub divisor: Option<(u32, u32)>,
+    /// The declared native size (`declared`, width and height of the upright picture): the picture area is resampled
+    /// to it, a whole number of captured pixels per native pixel or not ([`View::declared`]). Replaces the divisor.
+    pub native: Option<(u32, u32)>,
 }
 
 impl SourceMap {
     /// Resolves the modes of `params` with the manual `crop` and `divisor`. A manual mode without its value
-    /// falls back to the automatic one, with a warning.
+    /// falls back to the automatic one, with a warning. The declared mode has no size here: see
+    /// [`SourceMap::resolve_declared`].
     pub fn resolve(
         params: &crate::params::Params,
         crop: Option<Rect>,
         divisor: Option<(u32, u32)>,
     ) -> (SourceMap, Vec<String>) {
+        SourceMap::resolve_declared(params, crop, divisor, None)
+    }
+
+    /// [`SourceMap::resolve`] with the declared native size (`--native`, else the source profile). The declared mode
+    /// without a size falls back to the automatic divisor, with a warning.
+    pub fn resolve_declared(
+        params: &crate::params::Params,
+        crop: Option<Rect>,
+        divisor: Option<(u32, u32)>,
+        native: Option<(u32, u32)>,
+    ) -> (SourceMap, Vec<String>) {
         use crate::params::{
-            SOURCE_CROP_MODE_MANUAL, SOURCE_CROP_MODE_NONE, SOURCE_DIVISOR_MODE_MANUAL, SOURCE_DIVISOR_MODE_NONE,
+            SOURCE_CROP_MODE_MANUAL, SOURCE_CROP_MODE_NONE, SOURCE_DIVISOR_MODE_DECLARED, SOURCE_DIVISOR_MODE_MANUAL,
+            SOURCE_DIVISOR_MODE_NONE,
         };
         let mut warnings = Vec::new();
         let (client_area, crop) = match params.source_crop_mode {
@@ -96,6 +127,7 @@ impl SourceMap {
             }
             _ => (true, None),
         };
+        let mut declared = None;
         let divisor = match params.source_divisor_mode {
             SOURCE_DIVISOR_MODE_NONE => Some((1, 1)),
             SOURCE_DIVISOR_MODE_MANUAL => {
@@ -104,6 +136,14 @@ impl SourceMap {
                 }
                 divisor
             }
+            SOURCE_DIVISOR_MODE_DECLARED => {
+                match native.filter(|n| n.0 >= 1 && n.1 >= 1) {
+                    Some(n) => declared = Some(n),
+                    None => warnings
+                        .push("divisor mode declared without a native size: the divisor is detected".to_string()),
+                }
+                None
+            }
             _ => None,
         };
         (
@@ -111,6 +151,7 @@ impl SourceMap {
                 client_area,
                 crop,
                 divisor,
+                native: declared,
             },
             warnings,
         )
@@ -119,6 +160,57 @@ impl SourceMap {
 
 /// Largest manual source scaling multiplier offered in the Source section.
 pub const MAX_MULTIPLIER: u32 = 10;
+
+/// Captured pixels per native pixel, per axis, of a picture area `area` declared as `native` pixels (the multiplier a
+/// declared size stands for: 1000 x 800 declared as 320 x 240 is 3.125 across and 3.333 down).
+pub fn declared_multiplier(area: (u32, u32), native: (u32, u32)) -> (f64, f64) {
+    (
+        f64::from(area.0) / f64::from(native.0.max(1)),
+        f64::from(area.1) / f64::from(native.1.max(1)),
+    )
+}
+
+/// The native size a multiplier `m` stands for on a picture area `area`: the area over `m` per axis, rounded, never
+/// below 1 and never above the area (no upscaling: a multiplier under 1 is 1).
+pub fn native_for_multiplier(area: (u32, u32), m: (f64, f64)) -> (u32, u32) {
+    let one = |a: u32, m: f64| {
+        let m = if m.is_finite() && m > 0.0 { m } else { 1.0 };
+        ((f64::from(a) / m).round() as u32).clamp(1, a.max(1))
+    };
+    (one(area.0, m.0), one(area.1, m.1))
+}
+
+/// The native size with the same multiplier on both axes that has the width `w` on a picture area `area` (the width
+/// typed, the height follows): `h = area.h x w / area.w`, within 1 and the area.
+pub fn linked_native_from_width(area: (u32, u32), w: u32) -> (u32, u32) {
+    let w = w.clamp(1, area.0.max(1));
+    let h = (f64::from(area.1) * f64::from(w) / f64::from(area.0.max(1))).round() as u32;
+    (w, h.clamp(1, area.1.max(1)))
+}
+
+/// The same with the height `h` typed, the width following.
+pub fn linked_native_from_height(area: (u32, u32), h: u32) -> (u32, u32) {
+    let (h, w) = linked_native_from_width((area.1, area.0), h);
+    (w, h)
+}
+
+/// The multiplier of a declared size in words: `x4` when both axes are the same whole number, `x4.50` when they agree
+/// to two decimals, else `x4.50 \u{00D7} 3.33` (across, down).
+pub fn declared_multiplier_text(area: (u32, u32), native: (u32, u32)) -> String {
+    let (mx, my) = declared_multiplier(area, native);
+    let fmt = |m: f64| {
+        if (m - m.round()).abs() < 0.005 {
+            format!("{}", m.round() as u32)
+        } else {
+            format!("{m:.2}")
+        }
+    };
+    if fmt(mx) == fmt(my) {
+        format!("x{}", fmt(mx))
+    } else {
+        format!("x{} \u{00D7} {}", fmt(mx), fmt(my))
+    }
+}
 
 /// The "Source scaling multiplier" of the Source section: the integer factor the game was upscaled by in the
 /// captured window. It is the divisor mode (`source_divisor_mode`) and the manual divisor (`--divisor`, else the
@@ -132,16 +224,24 @@ pub enum Multiplier {
     None,
     /// Forced (`manual`): horizontal and vertical factor, 1 to [`MAX_MULTIPLIER`] (equal when linked).
     Manual(u32, u32),
+    /// Declared (`declared`): the native size (width, height) of the upright picture, whatever the factor (a whole number
+    /// or not): the picture area is resampled to it. Never larger than the picture area.
+    Declared(u32, u32),
 }
 
 impl Multiplier {
-    /// The multiplier the parameters and the manual divisor in force give (as [`SourceMap::resolve`] reads
-    /// them: a manual mode without a divisor is the automatic one).
-    pub fn of(params: &crate::params::Params, divisor: Option<(u32, u32)>) -> Multiplier {
-        use crate::params::{SOURCE_DIVISOR_MODE_MANUAL, SOURCE_DIVISOR_MODE_NONE};
+    /// The multiplier the parameters, the manual divisor and the declared size in force give (as
+    /// [`SourceMap::resolve_declared`] reads them: a manual mode without a divisor, or a declared one without a size,
+    /// is the automatic one).
+    pub fn of(params: &crate::params::Params, divisor: Option<(u32, u32)>, native: Option<(u32, u32)>) -> Multiplier {
+        use crate::params::{SOURCE_DIVISOR_MODE_DECLARED, SOURCE_DIVISOR_MODE_MANUAL, SOURCE_DIVISOR_MODE_NONE};
         match (params.source_divisor_mode, divisor) {
             (SOURCE_DIVISOR_MODE_NONE, _) => Multiplier::None,
             (SOURCE_DIVISOR_MODE_MANUAL, Some((x, y))) => Multiplier::Manual(x, y),
+            (SOURCE_DIVISOR_MODE_DECLARED, _) if native.is_some_and(|n| n.0 >= 1 && n.1 >= 1) => {
+                let n = native.unwrap_or_default();
+                Multiplier::Declared(n.0, n.1)
+            }
             _ => Multiplier::Auto,
         }
     }
@@ -157,27 +257,54 @@ impl Multiplier {
             Multiplier::Auto => None,
             Multiplier::None => Some((1, 1)),
             Multiplier::Manual(x, y) => Some((x, y)),
+            Multiplier::Declared(..) => None,
         }
     }
 
-    /// Whether X and Y are the same factor.
+    /// Whether X and Y are the same factor. (A declared size is linked when its two factors agree, which depends on
+    /// the picture area: [`Multiplier::declared_linked`].)
     pub fn linked(self) -> bool {
         !matches!(self, Multiplier::Manual(x, y) if x != y)
+    }
+
+    /// Whether a declared size has the same factor on both axes on the picture area `area`, to the precision the menu
+    /// shows (two decimals); true for any other choice that is linked.
+    pub fn declared_linked(self, area: (u32, u32)) -> bool {
+        match self {
+            Multiplier::Declared(w, h) => {
+                let (mx, my) = declared_multiplier(area, (w, h));
+                (mx - my).abs() < 0.005
+            }
+            other => other.linked(),
+        }
+    }
+
+    /// The declared size, `None` for the other choices.
+    pub fn native(self) -> Option<(u32, u32)> {
+        match self {
+            Multiplier::Declared(w, h) => Some((w, h)),
+            _ => None,
+        }
     }
 
     /// Writes the choice to the parameters and the source profile (mode, divisor, vertical divisor when it
     /// differs). The caller drops any command-line divisor, so the menu's choice wins for the session.
     pub fn apply(self, params: &mut crate::params::Params, profile: &mut crate::settings::SourceProfile) {
-        use crate::params::{SOURCE_DIVISOR_MODE_AUTO, SOURCE_DIVISOR_MODE_MANUAL, SOURCE_DIVISOR_MODE_NONE};
-        let (mode, name, divisor) = match self {
-            Multiplier::Auto => (SOURCE_DIVISOR_MODE_AUTO, "auto", None),
-            Multiplier::None => (SOURCE_DIVISOR_MODE_NONE, "none", None),
-            Multiplier::Manual(x, y) => (SOURCE_DIVISOR_MODE_MANUAL, "manual", Some((x, y))),
+        use crate::params::{
+            SOURCE_DIVISOR_MODE_AUTO, SOURCE_DIVISOR_MODE_DECLARED, SOURCE_DIVISOR_MODE_MANUAL,
+            SOURCE_DIVISOR_MODE_NONE,
+        };
+        let (mode, name, divisor, native) = match self {
+            Multiplier::Auto => (SOURCE_DIVISOR_MODE_AUTO, "auto", None, None),
+            Multiplier::None => (SOURCE_DIVISOR_MODE_NONE, "none", None, None),
+            Multiplier::Manual(x, y) => (SOURCE_DIVISOR_MODE_MANUAL, "manual", Some((x, y)), None),
+            Multiplier::Declared(w, h) => (SOURCE_DIVISOR_MODE_DECLARED, "declared", None, Some([w, h])),
         };
         params.source_divisor_mode = mode;
         profile.divisor_mode = Some(name.to_string());
         profile.divisor = divisor.map(|d| d.0);
         profile.divisor_v = divisor.filter(|d| d.0 != d.1).map(|d| d.1);
+        profile.native = native;
     }
 
     /// The factor in words: `x3`, `x2 × 3`.
@@ -392,11 +519,21 @@ pub fn region_fits(len: usize, frame_w: u32, region: Rect) -> bool {
 /// `origin` and `div` are in the captured frame. `native` is the raster the chain works on: the picture's size
 /// divided by `div`, with its sides swapped when the tube is turned (TATE, `source_rotation`: `decode` reads the
 /// upright picture turned a quarter turn, see [`View::turned`]).
+///
+/// A **declared** native raster (`declared`, the upright size the user gave, see [`View::declared`]) replaces the whole
+/// divisor: the picture area `area` (the region's size in captured pixels) is `declared` native pixels, so a native
+/// pixel is `area / declared` captured pixels, per axis and not necessarily a whole number ([`View::block`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct View {
     pub origin: (u32, u32),
     pub div: (u32, u32),
     pub native: (u32, u32),
+    /// The size of the picture area (the region) in captured pixels, upright.
+    pub area: (u32, u32),
+    /// The declared native size (upright), `None` for a divisor.
+    pub declared: Option<(u32, u32)>,
+    /// The tube is turned a quarter turn ([`View::turned`]): `native` has its sides swapped.
+    pub turned: bool,
 }
 
 impl View {
@@ -405,6 +542,9 @@ impl View {
             origin: (0, 0),
             div: (1, 1),
             native: (w, h),
+            area: (w, h),
+            declared: None,
+            turned: false,
         }
     }
 
@@ -418,6 +558,8 @@ impl View {
             } else {
                 self.native
             },
+            // Each quarter turn swaps the sides again: a view turned twice is the upright one (the Source section asks for it).
+            turned: self.turned ^ turned,
             ..self
         }
     }
@@ -434,6 +576,56 @@ impl View {
             origin: (region.x, region.y),
             div,
             native,
+            area: (region.w, region.h),
+            declared: None,
+            turned: false,
+        }
+    }
+
+    /// The view of a declared native raster: `region` is `native` native pixels, so a native pixel is
+    /// `region / native` captured pixels per axis, a whole number or not. The declared size is never larger than the
+    /// region (no upscaling: a side that would be is the region's, one captured pixel per native pixel) and never 0.
+    /// `div` is the nearest whole factor, for the readouts and the picture-area detection. The upright size is given;
+    /// [`View::turned`] swaps the raster's sides for a turned tube afterwards.
+    pub fn declared(region: Rect, native: (u32, u32)) -> Self {
+        let native = (native.0.clamp(1, region.w.max(1)), native.1.clamp(1, region.h.max(1)));
+        let round = |a: u32, n: u32| ((f64::from(a) / f64::from(n)).round() as u32).max(1);
+        View {
+            origin: (region.x, region.y),
+            div: (round(region.w, native.0), round(region.h, native.1)),
+            native,
+            area: (region.w, region.h),
+            declared: Some(native),
+            turned: false,
+        }
+    }
+
+    /// The native size of the upright picture (`native` with its sides swapped back when the tube is turned).
+    pub fn upright_native(self) -> (u32, u32) {
+        if self.turned {
+            (self.native.1, self.native.0)
+        } else {
+            self.native
+        }
+    }
+
+    /// Captured pixels per native pixel, per axis: the divisor, or the picture area over the declared size.
+    pub fn block(self) -> (f32, f32) {
+        match self.declared {
+            Some(d) => (self.area.0 as f32 / d.0 as f32, self.area.1 as f32 / d.1 as f32),
+            None => (self.div.0 as f32, self.div.1 as f32),
+        }
+    }
+
+    /// The size of the picture area `decode` reads inside: the region for a declared raster, else the native size
+    /// times the divisor (a region that is not a whole number of blocks loses its remainder).
+    pub fn read_area(self) -> (u32, u32) {
+        match self.declared {
+            Some(_) => self.area,
+            None => {
+                let n = self.upright_native();
+                (n.0 * self.div.0, n.1 * self.div.1)
+            }
         }
     }
 }
@@ -441,6 +633,7 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::set_enum_by_name;
 
     /// A frame of `w`×`h` native pixels with varied colours, upscaled by (kx, ky).
     fn frame(w: u32, h: u32, kx: u32, ky: u32) -> (Vec<u8>, u32, u32) {
@@ -694,7 +887,7 @@ mod tests {
         let p = Params::default();
         assert_eq!(p.source_divisor_mode, SOURCE_DIVISOR_MODE_AUTO);
         assert_eq!(
-            Multiplier::of(&p, Some((3, 3))),
+            Multiplier::of(&p, Some((3, 3)), None),
             Multiplier::Auto,
             "auto ignores a divisor"
         );
@@ -715,11 +908,14 @@ mod tests {
             assert_eq!(params.source_divisor_mode, mode, "{m:?}");
             assert_eq!((profile.divisor, profile.divisor_v), (profile_div, profile_v), "{m:?}");
             // Live: the multiplier read back from the parameters and the profile's divisor.
-            assert_eq!(Multiplier::of(&params, profile.divisor_pair()), m);
+            assert_eq!(
+                Multiplier::of(&params, profile.divisor_pair(), profile.native_pair()),
+                m
+            );
             // The profile alone, applied at the next attach, gives the same choice and the same source map.
             let mut fresh = Params::default();
             assert!(profile.apply_to(&mut fresh).is_empty());
-            assert_eq!(Multiplier::of(&fresh, profile.divisor_pair()), m);
+            assert_eq!(Multiplier::of(&fresh, profile.divisor_pair(), profile.native_pair()), m);
             let (map, warnings) = SourceMap::resolve(&fresh, None, profile.divisor_pair());
             assert!(warnings.is_empty());
             assert_eq!(map.divisor, m.divisor());
@@ -759,5 +955,179 @@ mod tests {
                 h: 40
             })
         );
+    }
+
+    /// Declared native raster: the view, its block and read area, the clamping (no upscaling), the turned tube.
+    #[test]
+    fn a_declared_view_has_a_fractional_block_and_never_upscales() {
+        let region = Rect {
+            x: 10,
+            y: 4,
+            w: 1000,
+            h: 800,
+        };
+        let v = View::declared(region, (320, 240));
+        assert_eq!(
+            (v.native, v.declared, v.area, v.origin),
+            ((320, 240), Some((320, 240)), (1000, 800), (10, 4))
+        );
+        assert_eq!(v.div, (3, 3), "the nearest whole factor, for the readouts");
+        assert_eq!(v.block(), (3.125, 800.0 / 240.0));
+        assert_eq!(v.read_area(), (1000, 800), "the whole region, not native x div");
+        // A whole block is the divisor: the same native size and the same block.
+        let whole = View::declared(
+            Rect {
+                w: 960,
+                h: 720,
+                ..region
+            },
+            (320, 240),
+        );
+        let div = View::new(
+            Rect {
+                w: 960,
+                h: 720,
+                ..region
+            },
+            (3, 3),
+        );
+        assert_eq!(
+            (whole.native, whole.block(), whole.read_area()),
+            (div.native, div.block(), div.read_area())
+        );
+        // Never larger than the picture area, never 0.
+        let big = View::declared(region, (4000, 0));
+        assert_eq!((big.native, big.block()), ((1000, 1), (1.0, 800.0)));
+        let same = View::declared(region, (1000, 800));
+        assert_eq!((same.native, same.block(), same.div), ((1000, 800), (1.0, 1.0), (1, 1)));
+        // A divisor view reads native x div (the remainder of the region is dropped) and has its div as the block.
+        let integer = View::new(Rect { w: 770, ..region }, (3, 4));
+        assert_eq!(
+            (integer.native, integer.block(), integer.read_area()),
+            ((256, 200), (3.0, 4.0), (768, 800))
+        );
+        // A turned tube: the raster has its sides swapped, the upright size and the block stay.
+        let t = v.turned(true);
+        assert_eq!(
+            (t.native, t.upright_native(), t.block(), t.turned),
+            ((240, 320), (320, 240), v.block(), true)
+        );
+        assert_eq!(
+            t.turned(true),
+            View {
+                turned: false,
+                native: (320, 240),
+                ..t
+            },
+            "two turns are the upright view"
+        );
+        assert_eq!(View::full(64, 48).block(), (1.0, 1.0));
+    }
+
+    /// The declared mode: the map gets the size, without one it falls back with a warning; the other modes ignore it.
+    #[test]
+    fn the_declared_mode_resolves_to_a_native_size() {
+        use crate::params::{ParamValue, Params};
+        let mut p = Params::default();
+        assert!(set_enum_by_name(&mut p, "source_divisor_mode", "declared"));
+        let (m, w) = SourceMap::resolve_declared(&p, None, Some((2, 2)), Some((320, 240)));
+        assert_eq!((m.native, m.divisor, w.len()), (Some((320, 240)), None, 0));
+        let (m, w) = SourceMap::resolve_declared(&p, None, None, None);
+        assert_eq!((m.native, m.divisor), (None, None));
+        assert!(w[0].contains("declared without a native size"), "{w:?}");
+        let (m, _) = SourceMap::resolve_declared(&p, None, None, Some((0, 240)));
+        assert_eq!(m.native, None, "a side of 0 is no size");
+        let (m, _) = SourceMap::resolve(&p, None, None);
+        assert_eq!(m.native, None);
+        assert!(p.set("source_divisor_mode", ParamValue::Enum(1)));
+        let (m, _) = SourceMap::resolve_declared(&p, None, Some((2, 3)), Some((320, 240)));
+        assert_eq!(
+            (m.divisor, m.native),
+            (Some((2, 3)), None),
+            "manual ignores the declared size"
+        );
+    }
+
+    /// The multiplier choice round trips through the parameters and the profile for the declared size too, and a
+    /// size left in the profile is dropped by any other choice.
+    #[test]
+    fn the_declared_multiplier_round_trips_through_the_profile() {
+        use crate::params::Params;
+        use crate::settings::SourceProfile;
+        let mut params = Params::default();
+        let mut profile = SourceProfile::default();
+        Multiplier::Declared(320, 240).apply(&mut params, &mut profile);
+        assert_eq!(
+            (profile.divisor_mode.as_deref(), profile.native, profile.divisor),
+            (Some("declared"), Some([320, 240]), None)
+        );
+        assert_eq!(profile.native_pair(), Some((320, 240)));
+        assert_eq!(
+            Multiplier::of(&params, profile.divisor_pair(), profile.native_pair()),
+            Multiplier::Declared(320, 240)
+        );
+        assert_eq!(Multiplier::Declared(320, 240).divisor(), None);
+        assert_eq!(Multiplier::Declared(320, 240).native(), Some((320, 240)));
+        // The profile applies to fresh parameters the same way (the name is the enum value).
+        let mut fresh = Params::default();
+        assert!(profile.apply_to(&mut fresh).is_empty());
+        assert_eq!(
+            Multiplier::of(&fresh, profile.divisor_pair(), profile.native_pair()),
+            Multiplier::Declared(320, 240)
+        );
+        // Another choice clears the size; the mode alone without a size is the automatic one.
+        Multiplier::Manual(3, 3).apply(&mut params, &mut profile);
+        assert_eq!((profile.native, profile.divisor), (None, Some(3)));
+        Multiplier::Declared(1, 1).apply(&mut params, &mut profile);
+        profile.native = None;
+        assert_eq!(Multiplier::of(&params, None, profile.native_pair()), Multiplier::Auto);
+        assert!(SourceProfile {
+            native: Some([0, 5]),
+            ..SourceProfile::default()
+        }
+        .native_pair()
+        .is_none());
+    }
+
+    /// The size and the factor are two views of one choice: the factor is the area over the size, a factor gives the
+    /// nearest size, a width gives the height of the same factor, and no size exceeds the area.
+    #[test]
+    fn the_declared_size_and_the_multiplier_follow_each_other() {
+        let area = (1152, 648);
+        assert_eq!(declared_multiplier(area, (256, 144)), (4.5, 4.5));
+        assert_eq!(native_for_multiplier(area, (4.5, 4.5)), (256, 144));
+        assert_eq!(native_for_multiplier(area, (3.0, 4.0)), (384, 162));
+        assert_eq!(
+            native_for_multiplier(area, (0.5, f64::NAN)),
+            (1152, 648),
+            "under 1 or not a number: no upscaling"
+        );
+        assert_eq!(native_for_multiplier(area, (1e9, 1e9)), (1, 1));
+        assert_eq!(linked_native_from_width(area, 320), (320, 180));
+        assert_eq!(linked_native_from_height(area, 200), (356, 200));
+        assert_eq!(linked_native_from_width(area, 99_999), (1152, 648), "within the area");
+        assert_eq!(linked_native_from_width(area, 0), (1, 1));
+        // The round trip: a size, its factor, the size again.
+        for native in [(256, 144), (320, 180), (200, 112)] {
+            let m = declared_multiplier(area, native);
+            assert_eq!(native_for_multiplier(area, m), native, "{native:?}");
+        }
+        assert_eq!(declared_multiplier_text(area, (256, 144)), "x4.50");
+        assert_eq!(declared_multiplier_text((1280, 960), (320, 240)), "x4");
+        assert_eq!(declared_multiplier_text((1000, 800), (320, 240)), "x3.12 \u{00D7} 3.33");
+        assert!(Multiplier::Declared(256, 144).declared_linked(area));
+        assert!(!Multiplier::Declared(256, 120).declared_linked(area));
+        assert!(Multiplier::Manual(2, 2).declared_linked(area));
+        assert!(!Multiplier::Manual(2, 3).declared_linked(area));
+    }
+
+    /// "WxH": both at least 1, either x.
+    #[test]
+    fn the_native_size_parses() {
+        assert_eq!(parse_native("320x240"), Ok((320, 240)));
+        assert_eq!(parse_native(" 256X224 "), Ok((256, 224)));
+        for bad in ["320", "0x240", "320x0", "axb", "320x", "x240", "-1x5", ""] {
+            assert!(parse_native(bad).is_err(), "{bad:?}");
+        }
     }
 }

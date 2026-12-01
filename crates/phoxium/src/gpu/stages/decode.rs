@@ -23,12 +23,15 @@ pub(in crate::gpu) const BINDING_NATIVE: u32 = 3;
 
 const STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::COMPUTE;
 
-/// Push constants of `decode.comp`, laid out as its `Push` block (24 bytes, no padding).
+/// Push constants of `decode.comp`, laid out as its `Push` block (32 bytes, no padding).
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Push {
     origin: [i32; 2],
-    div: [i32; 2],
+    /// Captured texels per native pixel, per axis (`View::block`).
+    block: [f32; 2],
+    /// The picture area the filter reads inside (`View::read_area`).
+    area: [i32; 2],
     transfer: u32,
     gamma: f32,
 }
@@ -79,7 +82,8 @@ impl Decode {
         let (transfer, gamma) = source.shader_pair();
         let push = Push {
             origin: [view.origin.0 as i32, view.origin.1 as i32],
-            div: [view.div.0 as i32, view.div.1 as i32],
+            block: [view.block().0, view.block().1],
+            area: [view.read_area().0 as i32, view.read_area().1 as i32],
             transfer,
             gamma,
         };
@@ -106,9 +110,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn push_block_is_24_bytes_without_padding() {
-        assert_eq!(size_of::<Push>(), 24);
-        assert_eq!(std::mem::offset_of!(Push, transfer), 16);
-        assert_eq!(std::mem::offset_of!(Push, gamma), 20);
+    fn push_block_is_32_bytes_without_padding() {
+        assert_eq!(size_of::<Push>(), 32);
+        assert_eq!(std::mem::offset_of!(Push, block), 8);
+        assert_eq!(std::mem::offset_of!(Push, area), 16);
+        assert_eq!(std::mem::offset_of!(Push, transfer), 24);
+        assert_eq!(std::mem::offset_of!(Push, gamma), 28);
     }
 }

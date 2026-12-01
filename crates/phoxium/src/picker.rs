@@ -774,7 +774,10 @@ mod tests {
         // The same list again (the user detached and the game still runs): nothing.
         assert_eq!(auto_attach_pick(&rows, &mut seen, has_look), None);
         // The game closes and starts again (a new window): picked again.
-        assert_eq!(auto_attach_pick(std::slice::from_ref(&other), &mut seen, has_look), None);
+        assert_eq!(
+            auto_attach_pick(std::slice::from_ref(&other), &mut seen, has_look),
+            None
+        );
         let again = row(7, "Game", Some("game.exe"), "GameClass");
         assert_eq!(
             auto_attach_pick(&[other.clone(), again.clone()], &mut seen, has_look),

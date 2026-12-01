@@ -23,7 +23,7 @@ A showcase page (what it does, the latest download, real renders and snapshots o
 3. Start the game or program you want to capture.
 4. Double-click `phoxium.exe`. It opens one window with the list of windows you can capture: type to search, Up and Down to choose, Enter or a double-click to capture.
 
-That is all: no command line is needed. The integer upscale of the game and the black bars around its picture are detected automatically, and the picture is scaled and centred for you. Every automatic choice can be overridden in the menu. (Developer and diagnostic options: `phoxium.exe --help` from a terminal; the program does not need any of them.)
+That is all: no command line is needed. The whole-number upscale of the game and the black bars around its picture are detected automatically (for any other scale, tell it the game's own resolution in the Source section: Scaling multiplier, "Declared size"), and the picture is scaled and centred for you. Every automatic choice can be overridden in the menu. (Developer and diagnostic options: `phoxium.exe --help` from a terminal; the program does not need any of them.)
 
 ## First use
 

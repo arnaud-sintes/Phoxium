@@ -580,6 +580,7 @@ fn attached() -> AttachedView {
         crop: "client area".into(),
         profile: true,
         multiplier: Multiplier::Auto,
+        region: (768, 672),
         detected: Some((3, 3)),
         ..AttachedView::default()
     }

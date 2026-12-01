@@ -9,7 +9,7 @@
 
 mod common;
 
-use crt_model::prefilter::{filter, Kind};
+use crt_model::prefilter::{filter, filter_f, Kind};
 use phoxium::gpu::{Headless, ImageF32, Settings, SourceFrame, TargetFormat};
 use phoxium::params::{
     ParamValue, Params, SOURCE_FLIP_BOTH, SOURCE_FLIP_HORIZONTAL, SOURCE_FLIP_VERTICAL, SOURCE_PREFILTER_BOX,
@@ -99,11 +99,13 @@ fn every_prefilter_matches_the_oracle() {
             origin: (0, 0),
             div: (3, 2),
             native: (13, 12),
+            ..View::full(0, 0)
         },
         View {
             origin: (4, 2),
             div: (3, 2),
             native: (8, 8),
+            ..View::full(0, 0)
         },
     ];
     for view in views {
@@ -161,6 +163,79 @@ fn every_prefilter_matches_the_oracle() {
     common::assert_no_validation_messages(&counter);
 }
 
+/// A declared native raster (`View::declared`): the picture area is `declared` native pixels, so a native pixel is a
+/// fractional number of captured pixels (a 29 x 18 area declared as 7 x 5: 4.14 x 3.6). Every kernel against the
+/// fractional oracle (`filter_f`), with the area cropped inside the frame (the taps repeat the area's edge). A declared
+/// size that divides the area evenly is the divisor, bit for bit; a declared size larger than the area is refused
+/// (clamped, one captured pixel per native pixel).
+#[test]
+fn a_declared_native_raster_matches_the_fractional_oracle() {
+    let Some(mut gpu) = common::gpu_or_skip("a_declared_native_raster_matches_the_fractional_oracle") else {
+        return;
+    };
+    let counter = gpu.validation_counter();
+    let bgra = frame();
+    let region = phoxium::scaling::Rect {
+        x: 5,
+        y: 3,
+        w: 29,
+        h: 18,
+    };
+    let view = View::declared(region, (7, 5));
+    assert_eq!((view.native, view.div, view.declared), ((7, 5), (4, 4), Some((7, 5))));
+    let block = (29.0 / 7.0, 18.0 / 5.0);
+    assert_eq!(view.block(), (block.0 as f32, block.1 as f32));
+    let area = ((5, 3), (5 + 29 - 1, 3 + 18 - 1));
+    for (id, kind) in [
+        (SOURCE_PREFILTER_POINT, Kind::Point),
+        (SOURCE_PREFILTER_BOX, Kind::Box),
+        (SOURCE_PREFILTER_TRIANGLE, Kind::Triangle),
+        (SOURCE_PREFILTER_LANCZOS2, Kind::Lanczos2),
+        (SOURCE_PREFILTER_LANCZOS3, Kind::Lanczos3),
+        (SOURCE_PREFILTER_SINC, Kind::Sinc),
+    ] {
+        let out = decode(&mut gpu, &bgra, view, &params(id, 0, 0));
+        assert_eq!((out.width, out.height), (7, 5));
+        for ny in 0..5u32 {
+            for nx in 0..7u32 {
+                let start = (5.0 + f64::from(nx) * block.0, 3.0 + f64::from(ny) * block.1);
+                let want = filter_f(kind, start, block, area, &|x, y| code(&bgra, x, y));
+                assert_close(out.pixel(nx, ny), want, &format!("{kind:?} declared at ({nx}, {ny})"));
+            }
+        }
+    }
+    // A whole block: declaring 12 x 8 on a 36 x 24 area is the divisor 3, for every kernel, bit for bit.
+    let region = phoxium::scaling::Rect {
+        x: 2,
+        y: 0,
+        w: 36,
+        h: 24,
+    };
+    let declared = View::declared(region, (12, 8));
+    let divisor = View::new(region, (3, 3));
+    assert_eq!((declared.native, declared.div), (divisor.native, divisor.div));
+    for id in [
+        SOURCE_PREFILTER_POINT,
+        SOURCE_PREFILTER_BOX,
+        SOURCE_PREFILTER_TRIANGLE,
+        SOURCE_PREFILTER_LANCZOS3,
+    ] {
+        let a = decode(&mut gpu, &bgra, declared, &params(id, 0, 0));
+        let b = decode(&mut gpu, &bgra, divisor, &params(id, 0, 0));
+        assert_eq!(a.rgba, b.rgba, "kernel {id}: a declared whole block is the divisor");
+    }
+    // No upscaling: a side larger than the area is the area's (one captured pixel per native pixel there).
+    let big = View::declared(region, (400, 8));
+    assert_eq!((big.native, big.declared), ((36, 8), Some((36, 8))));
+    assert_eq!(big.block(), (1.0, 3.0));
+    // A turned tube: the raster has its sides swapped, the block stays that of the upright picture.
+    let turned = View::declared(region, (12, 8)).turned(true);
+    assert_eq!(
+        (turned.native, turned.upright_native(), turned.block()),
+        ((8, 12), (12, 8), (3.0, 3.0))
+    );
+    common::assert_no_validation_messages(&counter);
+}
 #[test]
 fn the_flip_mirrors_the_picture_and_not_the_tube() {
     let Some(mut gpu) = common::gpu_or_skip("the_flip_mirrors_the_picture_and_not_the_tube") else {

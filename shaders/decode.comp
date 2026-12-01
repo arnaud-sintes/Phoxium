@@ -3,8 +3,10 @@
 
 // Stage `decode` (ARCHITECTURE 3.7): captured BGRA8 frame -> native raster, RGBA16F.
 //
-// Native pixel p is read at the centre of its block in the captured frame: origin + p * div + div / 2
-// (div = 1 when the source is native), with texelFetch on exact texels (DESIGN 7).
+// Native pixel p covers the footprint [origin + p * block, origin + (p + 1) * block) of the captured frame, `block` captured
+// texels per native pixel per axis (pc.block: the integer divisor, or the picture area over a declared native size, a
+// whole number or not), and is read at its centre, texel floor(origin + (p + 1/2) * block): for a whole block that is
+// origin + p * div + div / 2 (div = 1 when the source is native), with texelFetch on exact texels (DESIGN 7).
 // Source interpretation (T-30, SRC-5), `params.source_eotf`:
 // - drive_voltage (default): the drive voltage is V = code / 255.
 // - srgb: the code is decoded with the sRGB EOTF to linear light L, and V is the inverse of the NOMINAL curve
@@ -45,7 +47,8 @@ layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D native_out;
 
 layout(push_constant) uniform Push {
     ivec2 origin;
-    ivec2 div;
+    vec2 block;
+    ivec2 area;
     uint transfer;
     float gamma;
 } pc;
@@ -95,32 +98,40 @@ float prefilter_radius() {
     return 0.0;
 }
 
-// The captured code values of the native pixel whose block is `b` (the index in the upright picture).
+// The share of texel `s` (on one axis) in the footprint [start, start + block): the length of [s, s + 1) inside it.
+// 1 or 0 for a whole block that starts on a texel (the mean of the block), a fraction at the edges of a fractional
+// one (crt_model::prefilter::coverage).
+float footprint_coverage(int s, float start, float block) {
+    return max(min(float(s + 1), start + block) - max(float(s), start), 0.0);
+}
+
+// The captured code values of the native pixel whose footprint is `b` (the index in the upright picture).
 vec3 captured_code(ivec2 b) {
     ivec2 size = textureSize(src, 0);
-    ivec2 start = pc.origin + b * pc.div;
-    if (params.source_prefilter == SOURCE_PREFILTER_POINT || pc.div == ivec2(1)) {
-        return texelFetch(src, clamp(start + pc.div / 2, ivec2(0), size - 1), 0).rgb;
+    vec2 start = vec2(pc.origin) + vec2(b) * pc.block;
+    vec2 centre = start + 0.5 * pc.block;
+    if (params.source_prefilter == SOURCE_PREFILTER_POINT || pc.block == vec2(1.0)) {
+        return texelFetch(src, clamp(ivec2(floor(centre)), ivec2(0), size - 1), 0).rgb;
     }
     // The picture area (the crop rectangle of the view, inside the frame): the taps repeat its edge texel, so the bars
-    // or the window chrome around a cropped picture never leak into its edge pixels (oracle prefilter::filter).
-    bool turned = params.source_rotation != SOURCE_ROTATION_OFF;
-    ivec2 upright = turned ? frame.native_size.yx : frame.native_size;
+    // or the window chrome around a cropped picture never leak into its edge pixels (oracle prefilter::filter_f).
     ivec2 area_lo = clamp(pc.origin, ivec2(0), size - 1);
-    ivec2 area_hi = clamp(pc.origin + upright * pc.div - 1, area_lo, size - 1);
+    ivec2 area_hi = clamp(pc.origin + pc.area - 1, area_lo, size - 1);
     float radius = prefilter_radius();
-    vec2 centre = vec2(start) + 0.5 * vec2(pc.div);
+    bool box = params.source_prefilter == SOURCE_PREFILTER_BOX;
     ivec2 c = ivec2(floor(centre));
-    ivec2 reach = clamp(ivec2(ceil(radius * vec2(pc.div))), ivec2(0), ivec2(PREFILTER_MAX_TEXELS));
+    ivec2 reach = clamp(ivec2(ceil(radius * pc.block)), ivec2(0), ivec2(PREFILTER_MAX_TEXELS));
     vec3 acc = vec3(0.0);
     float sum = 0.0;
     for (int y = c.y - reach.y; y <= c.y + reach.y; y++) {
-        float wy = prefilter_weight((float(y) + 0.5 - centre.y) / float(pc.div.y));
+        float wy = box ? footprint_coverage(y, start.y, pc.block.y)
+                       : prefilter_weight((float(y) + 0.5 - centre.y) / pc.block.y);
         if (wy == 0.0) {
             continue;
         }
         for (int x = c.x - reach.x; x <= c.x + reach.x; x++) {
-            float w = wy * prefilter_weight((float(x) + 0.5 - centre.x) / float(pc.div.x));
+            float w = wy * (box ? footprint_coverage(x, start.x, pc.block.x)
+                                : prefilter_weight((float(x) + 0.5 - centre.x) / pc.block.x));
             if (w == 0.0) {
                 continue;
             }
@@ -129,7 +140,7 @@ vec3 captured_code(ivec2 b) {
         }
     }
     if (abs(sum) < 1e-12) {
-        return texelFetch(src, clamp(start + pc.div / 2, ivec2(0), size - 1), 0).rgb;
+        return texelFetch(src, clamp(ivec2(floor(centre)), ivec2(0), size - 1), 0).rgb;
     }
     return clamp(acc / sum, 0.0, 1.0);
 }

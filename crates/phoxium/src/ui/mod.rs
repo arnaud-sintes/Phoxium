@@ -166,6 +166,9 @@ pub struct AttachedView {
     pub profile: bool,
     /// The source scaling multiplier in force (auto, none, manual).
     pub multiplier: crate::scaling::Multiplier,
+    /// The size of the picture area (the region of the capture that is the source, upright, in captured pixels): a
+    /// declared native size and its factor are two views of the same thing on it.
+    pub region: (u32, u32),
     /// What the automatic integer-scale detection found on the source area, `None` while it is still looking.
     pub detected: Option<(u32, u32)>,
     /// The capture area is not the whole client area (Reset has something to reset).

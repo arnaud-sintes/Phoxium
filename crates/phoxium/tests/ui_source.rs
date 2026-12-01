@@ -40,6 +40,7 @@ fn attached() -> AttachedView {
         crop: "crop 73, 41, 768 \u{00D7} 672".into(),
         profile: false,
         multiplier: Multiplier::Auto,
+        region: (768, 672),
         detected: Some((3, 3)),
         crop_manual: true,
         bars: BarsView::default(),
@@ -468,6 +469,85 @@ fn multiplier_is_chosen_in_the_source_section() {
     rig.click("source:multiplier");
     rig.click("source:multiplier:0");
     assert_eq!(rig.actions.last(), Some(&SourceAction::SetMultiplier(Multiplier::Auto)));
+    rig.finish();
+}
+
+/// The declared native size: "Declared size..." in the multiplier combo starts from the native raster in force, the
+/// rows (width, height, factor, common sizes, the note) show for it, a common size is a request, and with Advanced's
+/// "Separate X and Y" the factor splits in two. The size and the factor are one choice (`scaling` tests cover the
+/// arithmetic): the rows only ask for a size.
+#[test]
+fn a_declared_native_size_is_chosen_and_edited_in_the_source_section() {
+    let _g = lock();
+    let Some(mut rig) = Rig::new("a_declared_native_size_is_chosen_and_edited", 1280, 1400) else {
+        return;
+    };
+    {
+        let a = rig.state.source.attached.as_mut().unwrap();
+        a.region = (1152, 648);
+        a.native = (256, 144);
+    }
+    rig.open_source();
+    rig.item("source:multiplier_note");
+    // No declared rows before the choice.
+    assert!(rig.ui.item_rect("source:native_w").is_none());
+    // The last entry of the combo (Auto, None, x1 to x10, Declared size...) starts from the native raster in force.
+    rig.click("source:multiplier");
+    rig.click("source:multiplier:12");
+    assert_eq!(
+        rig.actions.last(),
+        Some(&SourceAction::SetMultiplier(Multiplier::Declared(256, 144)))
+    );
+    // The app applies it: the profile and the parameters.
+    let (mut p, mut profile) = (Params::default(), SourceProfile::default());
+    Multiplier::Declared(256, 144).apply(&mut p, &mut profile);
+    assert_eq!(profile.native_pair(), Some((256, 144)));
+    // The section shows the declared rows, linked (one factor).
+    rig.state.source.attached.as_mut().unwrap().multiplier = Multiplier::Declared(256, 144);
+    rig.frame(&[]);
+    for key in [
+        "source:native_w",
+        "source:native_h",
+        "source:native_f",
+        "source:native_common",
+        "source:native_note",
+    ] {
+        rig.item(key);
+    }
+    assert!(rig.ui.item_rect("source:native_fx").is_none(), "linked: one factor");
+    let img = rig.frame(&[]);
+    eprintln!(
+        "menu-source-declared: preview {}",
+        write_png(&img, "menu-source-declared").display()
+    );
+    // A common size: 240p 320 x 240 (entries that fit the 1152 x 648 area, in the list's order).
+    rig.click("source:native_common");
+    rig.click("source:native_common:7");
+    assert_eq!(
+        rig.actions.last(),
+        Some(&SourceAction::SetMultiplier(Multiplier::Declared(320, 240)))
+    );
+    // Advanced, "Separate X and Y": the factor splits in two.
+    rig.tick("advanced");
+    rig.tick("source:split");
+    for key in ["source:native_fx", "source:native_fy"] {
+        rig.item(key);
+    }
+    assert!(rig.ui.item_rect("source:native_f").is_none(), "separate: two factors");
+    // A size whose two factors differ is separate by itself (no checkbox needed).
+    rig.tick("source:split");
+    rig.state.source.attached.as_mut().unwrap().multiplier = Multiplier::Declared(256, 120);
+    rig.frame(&[]);
+    rig.item("source:native_fx");
+    // Back to Auto.
+    rig.click("source:multiplier");
+    rig.click("source:multiplier:0");
+    assert_eq!(rig.actions.last(), Some(&SourceAction::SetMultiplier(Multiplier::Auto)));
+    // A source with no picture area size shows no declared rows (nothing to relate the size to).
+    rig.state.source.attached.as_mut().unwrap().region = (0, 0);
+    rig.state.source.attached.as_mut().unwrap().multiplier = Multiplier::Declared(256, 144);
+    rig.frame(&[]);
+    assert!(rig.ui.item_rect("source:native_w").is_none());
     rig.finish();
 }
 

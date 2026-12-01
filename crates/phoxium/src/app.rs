@@ -312,13 +312,22 @@ pub fn run() -> Res<()> {
     // detected crop, a reset, a multiplier: then the profile holds the choice).
     let mut cli_crop = args.crop;
     let mut cli_divisor = args.divisor;
+    let mut cli_native = args.native;
+    // The declared size and picture area last said on the console (`source scaling: declared ...`).
+    let mut declared_said: Option<((u32, u32), (u32, u32))> = None;
     let resolve_map = |params: &crate::params::Params,
                        profile: &settings::SourceProfile,
                        crop: Option<scaling::Rect>,
-                       divisor: Option<(u32, u32)>| {
-        scaling::SourceMap::resolve(params, crop.or(profile.crop_rect()), divisor.or(profile.divisor_pair()))
+                       divisor: Option<(u32, u32)>,
+                       native: Option<(u32, u32)>| {
+        scaling::SourceMap::resolve_declared(
+            params,
+            crop.or(profile.crop_rect()),
+            divisor.or(profile.divisor_pair()),
+            native.or(profile.native_pair()),
+        )
     };
-    let (mut map, warnings) = resolve_map(&params, &profile, cli_crop, cli_divisor);
+    let (mut map, warnings) = resolve_map(&params, &profile, cli_crop, cli_divisor, cli_native);
     for w in &warnings {
         eprintln!("warning: {w}");
     }
@@ -417,7 +426,7 @@ pub fn run() -> Res<()> {
         profile = settings::SourceProfile::default();
         profile.switch_to(&mut params, &start_base);
         args.apply_source(&mut params)?;
-        map = resolve_map(&params, &profile, cli_crop, cli_divisor).0;
+        map = resolve_map(&params, &profile, cli_crop, cli_divisor, cli_native).0;
     }
     // Initial windowed size (D-18: no assumed host resolution): the largest whole multiple of the frame
     // within 5/6 of the height and the width of the chosen (else the first) monitor. Without a source, two
@@ -505,7 +514,7 @@ pub fn run() -> Res<()> {
             profile = settings::SourceProfile::default();
             profile.switch_to(&mut params, &start_base);
             args.apply_source(&mut params)?;
-            map = resolve_map(&params, &profile, cli_crop, cli_divisor).0;
+            map = resolve_map(&params, &profile, cli_crop, cli_divisor, cli_native).0;
         }
     }
     if let Some(c) = &capture {
@@ -1067,7 +1076,7 @@ pub fn run() -> Res<()> {
                 params = p;
                 renderer.set_params(params);
                 baseline = baseline_of(live.library(), live.current_preset(), &profile);
-                map = resolve_map(&params, &profile, cli_crop, cli_divisor).0;
+                map = resolve_map(&params, &profile, cli_crop, cli_divisor, cli_native).0;
                 size_watch.request_history_clear();
                 bars_state.forget();
                 detector.reset();
@@ -1091,7 +1100,7 @@ pub fn run() -> Res<()> {
                 if let Err(e) = args.apply_source(&mut p) {
                     eprintln!("warning: {e}");
                 }
-                let (new_map, warnings) = resolve_map(&p, &new_profile, cli_crop, cli_divisor);
+                let (new_map, warnings) = resolve_map(&p, &new_profile, cli_crop, cli_divisor, cli_native);
                 for w in &warnings {
                     eprintln!("warning: {w}");
                 }
@@ -1469,12 +1478,14 @@ pub fn run() -> Res<()> {
             if let Some(m) = multiplier_request {
                 m.apply(&mut params, &mut profile);
                 cli_divisor = None;
+                cli_native = None;
                 println!(
                     "source scaling multiplier: {}",
                     match m {
                         scaling::Multiplier::Auto => "auto".to_string(),
                         scaling::Multiplier::None => "none (native)".to_string(),
                         scaling::Multiplier::Manual(x, y) => scaling::Multiplier::pair_text((x, y)),
+                        scaling::Multiplier::Declared(w, h) => format!("declared {w}x{h}"),
                     }
                 );
                 edited = true;
@@ -1485,7 +1496,7 @@ pub fn run() -> Res<()> {
                 profile = keyed_profile(&profile, reattach.as_ref().map(|r| r.target()));
                 live.save_source_profile(&profile, debounced);
                 baseline = baseline_of(live.library(), live.current_preset(), &profile);
-                let (new_map, warnings) = resolve_map(&params, &profile, cli_crop, cli_divisor);
+                let (new_map, warnings) = resolve_map(&params, &profile, cli_crop, cli_divisor, cli_native);
                 for w in &warnings {
                     eprintln!("warning: {w}");
                 }
@@ -1571,11 +1582,40 @@ pub fn run() -> Res<()> {
                     }
                 }
                 let div = fixed.unwrap_or_else(|| detector.divisor());
-                view = scaling::View::new(region, div).turned(turn.is_turned());
+                // A declared native size replaces the divisor (never larger than the picture area, `View::declared`).
+                view = match eff_map.native {
+                    Some(native) => scaling::View::declared(region, native),
+                    None => scaling::View::new(region, div),
+                }
+                .turned(turn.is_turned());
+                // Said once per declared size and picture area (a size larger than the area was refused: no upscaling).
+                let declared_now = eff_map.native.map(|n| (n, (region.w, region.h)));
+                if declared_now != declared_said {
+                    declared_said = declared_now;
+                    if let (Some((asked, area)), Some(used)) = (declared_now, view.declared) {
+                        println!(
+                            "source scaling: declared {}x{} from {}x{} ({}){}",
+                            used.0,
+                            used.1,
+                            area.0,
+                            area.1,
+                            scaling::declared_multiplier_text(area, used),
+                            if used == asked {
+                                String::new()
+                            } else {
+                                format!(", {}x{} asked: not larger than the picture area", asked.0, asked.1)
+                            }
+                        );
+                    }
+                }
                 // SRC-2: a detected (not given) divisor of 1 on a locked detection means no integer scale.
                 // That alone also holds for text at 1:1, so the watch's verdict needs filtered edges on a
                 // regular grid (an upscale of a low-resolution source), see `lifecycle::EdgeStats`.
-                let eligible = capture.is_some() && map.divisor.is_none() && detector.is_locked() && div == (1, 1);
+                let eligible = capture.is_some()
+                    && map.divisor.is_none()
+                    && map.native.is_none()
+                    && detector.is_locked()
+                    && div == (1, 1);
                 if analysis::feed_smoothing(&mut smoothing, &frame, got, region, eligible) {
                     println!("warning: {}", lifecycle::SMOOTHED_WARNING);
                 }
@@ -1664,7 +1704,11 @@ pub fn run() -> Res<()> {
                     // The upright picture's size (the section shows the source as it is captured).
                     view.turned(turn.is_turned()),
                     lost_at.map(|t| (now - t, lost_watch.policy().wait_s)),
-                    scaling::Multiplier::of(&params, cli_divisor.or(profile.divisor_pair())),
+                    scaling::Multiplier::of(
+                        &params,
+                        cli_divisor.or(profile.divisor_pair()),
+                        cli_native.or(profile.native_pair()),
+                    ),
                     bars_state.view(),
                     area,
                 );
@@ -1708,7 +1752,7 @@ pub fn run() -> Res<()> {
                 renderer.set_params(params);
                 // T-96, A23: the crop and divisor modes are live: the source map follows them (a change of the
                 // capture area restarts the session on the same window).
-                let (new_map, _) = resolve_map(&params, &profile, cli_crop, cli_divisor);
+                let (new_map, _) = resolve_map(&params, &profile, cli_crop, cli_divisor, cli_native);
                 if switch_map(
                     new_map,
                     &mut map,
@@ -1923,7 +1967,7 @@ pub fn run() -> Res<()> {
                     renderer.set_params(params);
                     baseline = baseline_of(live.library(), live.current_preset(), &profile);
                     bars_state.forget();
-                    let (new_map, _) = resolve_map(&params, &profile, cli_crop, cli_divisor);
+                    let (new_map, _) = resolve_map(&params, &profile, cli_crop, cli_divisor, cli_native);
                     // The detection key is reset below whether or not the map changed.
                     let _ = switch_map(
                         new_map,
@@ -1989,7 +2033,7 @@ pub fn run() -> Res<()> {
             }
             if changes.reset.is_some() {
                 // The source modes may have changed with the parameters: the capture area follows.
-                let (new_map, _) = resolve_map(&params, &profile, cli_crop, cli_divisor);
+                let (new_map, _) = resolve_map(&params, &profile, cli_crop, cli_divisor, cli_native);
                 if switch_map(
                     new_map,
                     &mut map,
@@ -2712,7 +2756,16 @@ fn source_view(
         title: t.title.clone(),
         frame,
         native: view.native,
-        scale: scale_text(map, detector, view.div),
+        scale: match view.declared {
+            Some(n) => format!(
+                "{} \u{00D7} {} declared ({})",
+                n.0,
+                n.1,
+                scaling::declared_multiplier_text(view.area, n)
+            ),
+            None => scale_text(map, detector, view.div),
+        },
+        region: view.area,
         crop: crop_text(map),
         profile: *profile != settings::SourceProfile::default(),
         multiplier,
@@ -2842,6 +2895,7 @@ mod tests {
     #[test]
     fn the_source_section_words() {
         let auto = scaling::SourceMap {
+            native: None,
             client_area: true,
             crop: None,
             divisor: None,
@@ -2849,22 +2903,26 @@ mod tests {
         let d = scaling::Detector::default();
         assert_eq!(scale_text(&auto, &d, (1, 1)), "detecting...");
         let manual = scaling::SourceMap {
+            native: None,
             divisor: Some((2, 3)),
             ..auto
         };
         assert_eq!(scale_text(&manual, &d, (2, 3)), "x2 \u{00D7} 3 (manual)");
         let none = scaling::SourceMap {
+            native: None,
             divisor: Some((1, 1)),
             ..auto
         };
         assert_eq!(scale_text(&none, &d, (1, 1)), "none (x1)");
         assert_eq!(crop_text(&auto), "client area");
         let whole = scaling::SourceMap {
+            native: None,
             client_area: false,
             ..auto
         };
         assert_eq!(crop_text(&whole), "whole window");
         let crop = scaling::SourceMap {
+            native: None,
             crop: Some(scaling::Rect {
                 x: 8,
                 y: 4,

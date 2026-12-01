@@ -46,8 +46,12 @@ Usage: phoxium [options]
   --crop-mode <auto|manual|none>  source area: the client area with its picture area (auto: found inside
                        black bars, or all of it when the profile says so), the --crop rectangle or the source
                        profile's (manual), or the whole window (none). --crop implies manual, --no-crop none
-  --divisor-mode <auto|manual|none>  native raster: detected (auto), --divisor or the profile's (manual),
-                       or the captured pixels (none, divisor 1). --divisor implies manual
+  --native <WxH>       declare the native size of the picture (320x240): the picture area is resampled to it,
+                       whatever the factor (a whole number or not: 4.5x, 1000x800 declared 320x240); never
+                       larger than the picture area. Excludes --divisor. The menu also takes the factor
+  --divisor-mode <auto|manual|none|declared>  native raster: detected (auto), --divisor or the profile's
+                       (manual), the captured pixels (none, divisor 1), or --native or the profile's (declared).
+                       --divisor implies manual, --native declared
   --scale-mode <tube|native|integer|fit|fit-free|manual>  picture size: by the tube (default, physical), 1:1
                        host pixels per source pixel, xN (--scale), the largest whole factor that fits, the
                        largest non-integer fit (breaks the scanline and mask alignment), or a fractional
@@ -135,6 +139,8 @@ pub struct Args {
     pub no_crop: bool,
     pub crop: Option<scaling::Rect>,
     pub divisor: Option<(u32, u32)>,
+    /// `--native WxH`: the declared native size (`source_divisor_mode` declared).
+    pub native: Option<(u32, u32)>,
     pub integer: bool,
     pub validation: bool,
     pub stats: bool,
@@ -318,7 +324,11 @@ impl Args {
                 None
             }
         });
-        let divisor_mode = self.divisor_mode.clone().or(self.divisor.map(|_| "manual".into()));
+        let divisor_mode = self
+            .divisor_mode
+            .clone()
+            .or(self.divisor.map(|_| "manual".into()))
+            .or(self.native.map(|_| "declared".into()));
         for (flag, id, value) in [
             ("--crop-mode", "source_crop_mode", &crop_mode),
             ("--divisor-mode", "source_divisor_mode", &divisor_mode),
@@ -426,6 +436,7 @@ pub fn parse_from(args: impl IntoIterator<Item = String>) -> Res<Args> {
             "--no-crop" => a.no_crop = true,
             "--crop" => a.crop = Some(value("--crop")?.parse()?),
             "--divisor" => a.divisor = Some(scaling::parse_divisor(&value("--divisor")?)?),
+            "--native" => a.native = Some(scaling::parse_native(&value("--native")?)?),
             "--integer" => a.integer = true,
             "--validation" => a.validation = true,
             "--stats" => a.stats = true,
@@ -500,6 +511,9 @@ pub fn parse_from(args: impl IntoIterator<Item = String>) -> Res<Args> {
     }
     if a.video.is_some() && (a.targeted() || a.pattern.is_some() || a.image.is_some()) {
         return Err("--video cannot be combined with --window, --process, --pattern or --image".into());
+    }
+    if a.divisor.is_some() && a.native.is_some() {
+        return Err("--divisor and --native exclude each other (a whole factor or a declared native size)".into());
     }
     Ok(a)
 }
@@ -636,6 +650,35 @@ mod tests {
         );
         assert!(parse("--detect-bars").is_err());
         assert!(USAGE.contains("--detect-bars <png>"));
+    }
+
+    /// `--native WxH` declares the native size and implies the declared divisor mode (unless a mode is given); it
+    /// excludes `--divisor`, a bad size is an error, and the usage documents it.
+    #[test]
+    fn native_flag_declares_the_native_size() {
+        let a = parse("--native 320x240").unwrap();
+        assert_eq!(a.native, Some((320, 240)));
+        let mut p = Params::default();
+        a.apply_source(&mut p).unwrap();
+        assert_eq!(p.source_divisor_mode, crate::params::SOURCE_DIVISOR_MODE_DECLARED);
+        // The mode given wins over the implication.
+        let a = parse("--native 320x240 --divisor-mode auto").unwrap();
+        let mut p = Params::default();
+        a.apply_source(&mut p).unwrap();
+        assert_eq!(p.source_divisor_mode, crate::params::SOURCE_DIVISOR_MODE_AUTO);
+        let a = parse("--divisor-mode declared").unwrap();
+        let mut p = Params::default();
+        a.apply_source(&mut p).unwrap();
+        assert_eq!(
+            (a.native, p.source_divisor_mode),
+            (None, crate::params::SOURCE_DIVISOR_MODE_DECLARED)
+        );
+        for bad in ["--native 320", "--native 0x240", "--native", "--native axb"] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        let both = parse("--native 320x240 --divisor 3").err().expect("excluded");
+        assert!(both.to_string().contains("exclude each other"), "{both}");
+        assert!(USAGE.contains("--native <WxH>") && USAGE.contains("declared"), "usage");
     }
 
     /// T-96: the source options parse and override the parameters; --crop and --divisor imply manual.

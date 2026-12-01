@@ -27,9 +27,10 @@ use crate::{
 
 pub const USAGE: &str = "Usage: phoxium render (--pattern <name[:args]> [--pattern-size <WxH>] | --image <file.png>)
                          [--preset <id|file.toml>] [--source-colour <target[:variant]>] [--set <id=value>]...
-                         [--size <WxH>] --out <file.png|file.pfm> [--validation]
+                         [--size <WxH>] [--native <WxH>] --out <file.png|file.pfm> [--validation]
   Renders one frame offline through the GPU pipeline (no window) and writes an 8-bit PNG, or a float
-  PFM when the file name ends in .pfm. --size is the output size (default: the source size).
+  PFM when the file name ends in .pfm. --size is the output size (default: the source size). --native declares
+  the native size of the source (320x240 on a 1280x960 or a 1000x800 picture): it is resampled to it (never upscaled).
   --preset applies a tube preset (shipped or user id, or a preset file) before --source-colour and --set.
   --source-colour sets the colour target and its variant (number, id or name; the first without one), as
   `phoxium --help` describes; --set comes after it and wins.
@@ -48,6 +49,8 @@ pub struct RenderArgs {
     pub colour: Option<crate::cli::ColourChoice>,
     pub sets: Vec<(String, String)>,
     pub size: Option<(u32, u32)>,
+    /// `--native WxH`: the declared native size (`scaling::View::declared`).
+    pub native: Option<(u32, u32)>,
     pub out: Option<String>,
     pub validation: bool,
 }
@@ -63,6 +66,7 @@ pub fn parse(args: &[String]) -> Res<RenderArgs> {
             "--pattern-size" => a.pattern_size = Some(patterns::parse_size(&value("--pattern-size")?)?),
             "--image" => a.image = Some(value("--image")?),
             "--size" => a.size = Some(patterns::parse_size(&value("--size")?)?),
+            "--native" => a.native = Some(scaling::parse_native(&value("--native")?)?),
             "--out" => a.out = Some(value("--out")?),
             "--preset" => a.preset = Some(value("--preset")?),
             "--validation" => a.validation = true,
@@ -135,6 +139,19 @@ pub fn render_source(
     size: Option<(u32, u32)>,
     format: TargetFormat,
 ) -> Res<ImageF32> {
+    render_source_declared(renderer, source, params, size, format, None)
+}
+
+/// [`render_source`] with a declared native size (`--native WxH`): the picture is resampled to it, a whole number of
+/// source pixels per native pixel or not (`scaling::View::declared`; never larger than the source).
+pub fn render_source_declared(
+    renderer: &mut Headless,
+    source: &Source,
+    params: &Params,
+    size: Option<(u32, u32)>,
+    format: TargetFormat,
+    native: Option<(u32, u32)>,
+) -> Res<ImageF32> {
     let frame = source
         .frame(0)?
         .ok_or("render needs --pattern or --image (a capture cannot be rendered offline)")?;
@@ -144,8 +161,17 @@ pub fn render_source(
         height: frame.height,
         bgra: &frame.data,
     };
-    let view =
-        scaling::View::full(frame.width, frame.height).turned(crate::placement::Turn::from_params(params).is_turned());
+    let full = scaling::Rect {
+        x: 0,
+        y: 0,
+        w: frame.width,
+        h: frame.height,
+    };
+    let view = match native {
+        Some(n) => scaling::View::declared(full, n),
+        None => scaling::View::full(frame.width, frame.height),
+    }
+    .turned(crate::placement::Turn::from_params(params).is_turned());
     Ok(renderer
         .render(Some(sf), view, &Settings::default(), params, target, format)?
         .output)
@@ -267,7 +293,7 @@ pub fn run(args: &[String]) -> Res<()> {
     } else {
         TargetFormat::Bgra8Unorm
     };
-    let img = render_source(&mut renderer, &source, &p, a.size, format)?;
+    let img = render_source_declared(&mut renderer, &source, &p, a.size, format, a.native)?;
     if float {
         std::fs::write(out, encode_pfm(&img))?;
     } else {
@@ -398,6 +424,11 @@ mod tests {
         assert!(parse(&s(&["--source-colour", "nope"])).is_err());
         assert!(parse(&s(&["--source-colour"])).is_err());
         assert!(USAGE.contains("--source-colour <target[:variant]>"));
+        // `--native WxH` declares the native size of the source.
+        assert_eq!(parse(&s(&["--native", "320x240"])).unwrap().native, Some((320, 240)));
+        assert_eq!(parse(&s(&["--out", "a.png"])).unwrap().native, None);
+        assert!(parse(&s(&["--native", "320"])).is_err());
+        assert!(USAGE.contains("--native <WxH>"));
     }
 
     fn temp(name: &str) -> std::path::PathBuf {

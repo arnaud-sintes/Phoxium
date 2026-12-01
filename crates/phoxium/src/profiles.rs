@@ -61,6 +61,10 @@ pub fn summary(p: &SourceProfile) -> String {
         _ => "picture auto".to_string(),
     };
     let multiplier = match (mode(&p.divisor_mode).as_deref(), p.divisor_pair()) {
+        (Some("declared"), _) => p.native_pair().map_or_else(
+            || "multiplier auto".to_string(),
+            |(w, h)| format!("declared {w} \u{00D7} {h}"),
+        ),
         (Some("none"), _) => "native (x1)".to_string(),
         (Some("manual"), Some(d)) => crate::scaling::Multiplier::pair_text(d),
         _ => "multiplier auto".to_string(),
@@ -145,6 +149,7 @@ pub fn as_default(from: &SourceProfile) -> SourceProfile {
         divisor_mode: None,
         picture_area: None,
         look: None,
+        native: None,
         ..from.clone()
     }
 }
@@ -163,6 +168,28 @@ pub fn copy_to(from: &SourceProfile, exe: &str, class: &str) -> SourceProfile {
 mod tests {
     use super::*;
     use crate::settings::LastSource;
+    /// A declared native size shows in the summary; the default profile does not carry it (it belongs to one window).
+    #[test]
+    fn a_declared_size_shows_in_the_summary_and_is_not_made_default() {
+        let mut p = profile("game.exe", "GameClass");
+        p.divisor_mode = Some("declared".into());
+        p.native = Some([320, 240]);
+        assert!(summary(&p).contains("declared 320 \u{00D7} 240"), "{}", summary(&p));
+        p.native = None;
+        assert!(
+            summary(&p).contains("multiplier auto"),
+            "a declared mode without a size: {}",
+            summary(&p)
+        );
+        p.native = Some([320, 240]);
+        assert_eq!(as_default(&p).native, None);
+        assert_eq!(
+            copy_to(&p, "x.exe", "X").native,
+            Some([320, 240]),
+            "copied with the rest of the profile"
+        );
+    }
+
     /// Per-game look: the summary says so, the rows carry the preset, and the copies of a profile (the default profile,
     /// "Use for current source") leave the look with its game.
     #[test]

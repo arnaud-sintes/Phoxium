@@ -523,11 +523,13 @@ fn cropped_views_read_the_source_at_the_origin() {
         origin: (3, 2),
         div: (1, 1),
         native: (5, 3),
+        ..View::full(0, 0)
     };
     let b = View {
         origin: (3, 2),
         div: (2, 2),
         native: (4, 3),
+        ..View::full(0, 0)
     };
     for (view, name, expect) in [
         (a, "divisor 1", (|x, y| pix(3 + x, 2 + y)) as fn(u32, u32) -> [u8; 3]),
