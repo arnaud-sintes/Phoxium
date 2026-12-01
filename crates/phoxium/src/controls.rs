@@ -391,7 +391,7 @@ mod tests {
         let lib = Library::embedded();
         assert!(lib.warnings.is_empty(), "{:?}", lib.warnings);
         let n = lib.list().len();
-        assert_eq!(n, 10);
+        assert_eq!(n, 11);
         let mut params = Params::default();
         let mut id: Option<String> = None;
         let mut seen: Vec<PresetStep> = Vec::new();

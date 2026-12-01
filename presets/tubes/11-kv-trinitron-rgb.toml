@@ -1,0 +1,76 @@
+schema = 1
+id = "kv-trinitron-rgb"
+name = "Sony KV-class 14 in Trinitron TV, RGB input"
+label = "based on published data for Sony KV-class Trinitron televisions, estimated for a 14 in set fed RGB"
+notes = """
+A sharper, brighter companion to the consumer KV-class preset (kv-trinitron-tv, which stays as it is): a small Trinitron colour TV fed RGB, with no composite decode in the path. Added on user feedback (2026-12-01: the consumer preset looks soft next to a real 14 in Trinitron over RGB, and the lines and mask cost more light than a real tube seems to). Every value below is an estimate from the CRT.md class tables; there is no Sony-specific datasheet behind it.
+What differs from the consumer KV preset, and why: (1) the tube is the 14 in class, 264 x 198 mm visible (CRT.md Reference scales), with a finer pitch of 0.55 mm (the middle of the CRT.md 13 to 14 in TV range 0.45 to 0.66) instead of 0.78 mm on a 51 x 38 cm tube; at 2560 x 1440 the mask is then about 4 px per triad, resolved, so no mask_tier override is needed. (2) The spot is 0.42 mm at mid drive and 0.75 mm at peak, close to the PVM-14L2 class (0.4 to 0.7) and well under a consumer TV (0.7 to 1.5 at mid): the spot of a small tube is small, and the same RGB-fed tube is what the feedback compares. n = 0.42 as the consumer preset (peak over mid 1.79 is below the 2.01 bound). The line pitch is 198 / 240 = 0.825 mm, so sigma over pitch is 0.22 at mid drive and 0.39 at peak white (the consumer preset: 0.24 and 0.43 on a tube twice as large, so its spot is twice as wide in the picture): the lines stay visible at full white (CRT.md: lines vanish at 0.45). (3) The amplifier is 8 MHz, the top of the CRT.md consumer RGB range 4 to 8 MHz, with a fall over rise ratio of 0.9 (the consumer preset: 6 MHz and 0.8): an RGB input skips the set's composite and chroma stages. (4) The white is D65 (0.3127, 0.3290), as a PAL or NTSC-US set at its warm setting and as the PVM presets: the consumer preset's 9300 K + 27 MPCD white has a linear blue of 1.233, which costs 19 % of the exposure (0.81); D65 needs none, so the exposure is 1. This is a deliberate brightness choice (CRT.md: Japanese consumer sets kept 9300 K, US sets were 7000 to 9300 K, Europe D65); the consumer preset keeps the bluish white for the classic Japanese look. (5) Convergence: 0.7 mm radial at the corner (the lower half of the TV range 0.5 to 1.5; a smaller tube has less of it), which also takes less sharpness away at the edges. (6) The faceplate is cylindrical with the radius rule of the consumer preset (1.54 x 1.767 x the tube diagonal 330 mm = 898 mm).
+Brightness: the lines and the mask lose light by construction (the mean of a flat field is kept, but the peaks must fit under panel white). This preset sets mask_depth = 0.06: the mask keeps 6 % of its contrast, so most of the stripe peak is given back, and the readout still tells where the picture clips (output_headroom_mode stays auto). The share of a full-white field kept at 2560 x 1440 is measured by the flat-white chain test of tests/presets.rs (WHITE_KEPT_EXCEPTIONS).
+Parameters not listed keep their table defaults (gun law and gamma 2.4, raster breathing 0, overscan 0, mask stripe fill, edge softness, beam tail, ABL full-white current and ratio...), as in the consumer preset. ABL on with the RCA threshold and time constant, estimates carried over from the consumer preset (no Sony value). Persistence on with the Kuhn P22 constants at half blend (PHY-18).
+"""
+
+[params]
+tube_visible_height_mm = 198.0
+tube_aspect = 1.3333334
+mask_type = "aperture_grille"
+mask_pitch_mm = 0.55
+mask_damper_count = 1
+tube_red_xy = [0.625, 0.340]
+tube_green_xy = [0.280, 0.595]
+tube_blue_xy = [0.155, 0.070]
+tube_white_xy = [0.3127, 0.3290]
+beam_fwhm_mid_mm = 0.42
+beam_fwhm_peak_mm = 0.75
+beam_growth_exponent = 0.42
+amp_bandwidth_mhz = 8.0
+amp_fall_rise_ratio = 0.9
+amp_samples = 16
+abl_enable = true
+abl_threshold_ma = 1.4
+abl_tau_s = 0.1667
+geometry_curvature = "cylindrical"
+geometry_radius_mm = 898.0
+phosphor_persistence = true
+phosphor_tail_strength_rgb = [1.0, 1.0, 1.0]
+phosphor_persistence_blend = 0.5
+geometry_conv_red_radial_mm = 0.7
+geometry_conv_blue_radial_mm = -0.7
+exposure = 1.0
+output_match_srgb = false
+output_dither = "noise"
+mask_depth = 0.06
+optics_glass_thickness_mm = 11.0
+optics_halation_weight = 0.02
+
+[provenance]
+tube_visible_height_mm = "S: CRT.md Reference scales, 14 in class 264 x 198 mm visible (the BVM-14 row); a consumer 14 in set is a little smaller: E"
+tube_aspect = "S: CRT.md Reference scales, 4:3"
+mask_type = "S: CRT.md Starting presets, Sony KV Trinitron TV AG"
+mask_pitch_mm = "E: CRT.md mask pitch table, 13 to 14 in TV slot or AG 0.45 to 0.66 mm [E]: the middle, 0.55; no Sony-specific pitch"
+mask_damper_count = "S: CRT.md Aperture grille geometry: one wire about 2/3 of the way down on tubes of 15 in and below"
+tube_red_xy = "K: CRT.md Starting presets, Trinitron (0.625, 0.34)"
+tube_green_xy = "K: CRT.md Starting presets, Trinitron (0.28, 0.595)"
+tube_blue_xy = "K: CRT.md Starting presets, Trinitron (0.155, 0.07)"
+tube_white_xy = "E: CRT.md White point table, D65 (0.3127, 0.3290), the studio standard in the US and Europe, used here in place of the Japanese 9300 K + 27 MPCD white of the consumer preset so that the exposure is not cut by the blue; which white a given set shipped with is not known"
+beam_fwhm_mid_mm = "E: CRT.md Measured and estimated spot sizes: PVM/BVM 14 to 20 in 0.4 to 0.7, consumer TV 0.7 to 1.5; 0.42 for a small tube fed RGB, the PVM-14L2 class"
+beam_fwhm_peak_mm = "E: CRT.md spot sizes: PVM-14L2 0.4 -> 0.7, consumer TV peak 1.5 to 2; 0.75 for a small tube fed RGB, the PVM-14L2 class (peak over mid 1.79)"
+beam_growth_exponent = "E: CRT.md T-63 item 7, TV presets about 0.42 (Panasonic 76 cm); the floor stays non-negative for 0.42 -> 0.75 (bound ratio 2.01); no data for this tube"
+amp_bandwidth_mhz = "E: CRT.md RGB path table, cheap consumer TV RGB/SCART 4 to 8 MHz: the top of the range for an RGB input"
+amp_fall_rise_ratio = "E: below 1, isolated bright pixels dimmer (CRT.md adjacent-pixel nonlinearity); 0.9, closer to 1 than the consumer preset's 0.8 for the faster amplifier"
+amp_samples = "D: presets::recommended_amp_k: edge sigma 0.1325 x 5.37 MHz / 8 MHz = 0.089 source px, above 0.02 so K = 16"
+abl_enable = "E: CRT.md ABL, consumer TVs limit; T-63 item 3"
+abl_threshold_ma = "E: CRT.md T-63, RCA/Thomson average limiter 1.4 mA (RCA value, not Sony), carried over from the consumer preset"
+abl_tau_s = "E: CRT.md T-63, steady state about 0.5 s (RCA US 4,330,792), tau = 0.5 / 3 s; carried over from the consumer preset"
+geometry_curvature = "E: CRT.md Faceplate curvature: Trinitron-type aperture grilles are cylindrical, curved horizontally and flat vertically [S]"
+geometry_radius_mm = "E: weak, the rule of the consumer preset (CRT.md Faceplate curvature, 1.54 x 1R, R = 1.767 x diagonal) on the 330 mm diagonal of 264 x 198 mm: 1.54 x 1.767 x 330 = 898 mm; no Sony value"
+phosphor_persistence = "D: CRT.md Decay and persistence and T-63 item 1: all presets are P22, persistence on with the Kuhn (2002) constants of crt_model::phosphor"
+phosphor_tail_strength_rgb = "E: CRT.md Decay and persistence: 1 = the measured Kuhn power-law tail, extrapolated beyond 2 ms from another sample"
+phosphor_persistence_blend = "E: owner decision 2026-11-21 (QUESTIONS PHY-18): the shipped presets show half of the modelled trail (0.5)"
+geometry_conv_red_radial_mm = "E: CRT.md Starting presets, convergence error corners 0.5 to 1.5 mm (TV): 0.7, the lower half for a small tube; CRT.md gives no centre value, so the static offset stays 0; red outward and blue inward by the mirror-image rule (CRT.md Convergence)"
+geometry_conv_blue_radial_mm = "E: as the red value, mirrored (blue inward)"
+exposure = "D: D65 white has linear sRGB (1, 1, 1) at Y = 1, so no exposure is lost to a bluish white: 1.0 (the consumer preset's white needed 0.81)"
+output_match_srgb = "E: COL-2, tube-faithful presets"
+output_dither = "E: COL-4, noise dither for presets"
+mask_depth = "E: T-84b (user-tunable, no source): 0.06 gives back most of the stripe peak; the white kept at 2560 x 1440 is measured by the flat-white chain test of tests/presets.rs (see the notes)"
+optics_glass_thickness_mm = "E: CRT.md Research pass T-63 item 8 (patent faceplate thicknesses 9 to 15 mm at the centre; LG.Philips 9 to 11.5 mm for 400 to 500 mm diagonals; no sourced value for a 330 mm diagonal, so the PVM-class 11 mm is kept as an estimate)"
+optics_halation_weight = "E: CRT.md Starting presets, Sony KV Trinitron TV halation weight 2 %"

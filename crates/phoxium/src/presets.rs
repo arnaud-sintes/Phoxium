@@ -148,6 +148,10 @@ const EMBEDDED: &[(&str, &str)] = &[
         "10-delta-17in.toml",
         include_str!("../../../presets/tubes/10-delta-17in.toml"),
     ),
+    (
+        "11-kv-trinitron-rgb.toml",
+        include_str!("../../../presets/tubes/11-kv-trinitron-rgb.toml"),
+    ),
 ];
 
 /// A preset file that cannot be used: the message names the file and, when it applies, the key.
@@ -910,7 +914,7 @@ mod tests {
         )
     }
 
-    /// The shipped presets in the order of their files (`01-...` to `10-...`), the numbering the PHY-4 tables and
+    /// The shipped presets in the order of their files (`01-...` to `11-...`), the numbering the PHY-4 tables and
     /// PLAN P-1 use; the menu order is by name ([`Library::list`]).
     fn in_file_order(l: &Library) -> Vec<&Preset> {
         let mut v: Vec<&Preset> = l.list().iter().collect();
@@ -918,27 +922,27 @@ mod tests {
         v
     }
 
-    /// The file number (1 to 10) of the preset at `index` of the menu list.
+    /// The file number (1 to 11) of the preset at `index` of the menu list.
     fn file_number(l: &Library, index: usize) -> usize {
         let p = &l.list()[index];
         in_file_order(l).iter().position(|q| q.id == p.id).unwrap() + 1
     }
 
     #[test]
-    fn ten_presets_load_in_name_order_with_unique_ids() {
+    fn eleven_presets_load_in_name_order_with_unique_ids() {
         let l = lib();
-        assert_eq!(l.list().len(), 10);
+        assert_eq!(l.list().len(), 11);
         let names: Vec<&str> = l.list().iter().map(|p| p.name.as_str()).collect();
         let mut sorted = names.clone();
         sorted.sort_by(|a, b| name_order(a, b));
         assert_eq!(names, sorted);
         assert_eq!(l.list()[0].id, "tv-13in", "digits compare as text: 13 in comes first");
-        assert_eq!(l.list()[9].id, "pvm-20m4u");
+        assert_eq!(l.list()[10].id, "pvm-20m4u");
         assert_eq!(l.user_start(), None, "no user preset, no separator");
         let mut ids: Vec<&str> = l.list().iter().map(|p| p.id.as_str()).collect();
         ids.sort();
         ids.dedup();
-        assert_eq!(ids.len(), 10);
+        assert_eq!(ids.len(), 11);
         for p in l.list() {
             assert!(p.label.starts_with("based on published data for"), "{}", p.id);
             assert!(!p.notes.is_empty(), "{}", p.id);
@@ -1209,7 +1213,7 @@ mod tests {
     /// PHY-4 table, 1920 px wide image (1440 px high): px per triad within 10 % of the recorded values.
     #[test]
     fn px_per_triad_matches_the_phy4_table() {
-        let want = [1.5, 1.5, 2.9, 1.0, 2.9, 4.4, 1.5, 4.0, 1.7, 1.3];
+        let want = [1.5, 1.5, 2.9, 1.0, 2.9, 4.4, 1.5, 4.0, 1.7, 1.3, 4.0];
         for (p, w) in in_file_order(&lib()).into_iter().zip(want) {
             let got = p.px_per_triad(HOST);
             assert!((got / w - 1.0).abs() <= 0.10, "{}: {got} against {w}", p.id);
@@ -1217,17 +1221,17 @@ mod tests {
     }
 
     #[test]
-    fn option_d_for_2560x1440_is_presets_3_5_6_8() {
+    fn option_d_for_2560x1440_is_presets_3_5_6_8_11() {
         let l = lib();
         let number = |v: Vec<usize>| -> Vec<usize> {
             let mut n: Vec<usize> = v.iter().map(|&i| file_number(&l, i)).collect();
             n.sort();
             n
         };
-        assert_eq!(number(l.option_d(HOST)), vec![3, 5, 6, 8]);
+        assert_eq!(number(l.option_d(HOST)), vec![3, 5, 6, 8, 11]);
         // The mask oracle with the PHY-4 triad counts gives the same set.
         let counts = [
-            1245.0, 1287.0, 660.0, 1827.0, 660.0, 440.0, 1300.0, 480.0, 1157.0, 1443.0,
+            1245.0, 1287.0, 660.0, 1827.0, 660.0, 440.0, 1300.0, 480.0, 1157.0, 1443.0, 480.0,
         ];
         let oracle: Vec<u32> = option_d(
             &counts
@@ -1238,10 +1242,14 @@ mod tests {
             1920.0,
             OPTION_D_THRESHOLD_PX_PER_TRIAD,
         );
-        assert_eq!(oracle, vec![3, 5, 6, 8]);
+        assert_eq!(oracle, vec![3, 5, 6, 8, 11]);
         // A 4K host resolves more of them, a 1080p host fewer.
-        assert_eq!(l.option_d((3840, 2160)).len(), 4);
-        assert_eq!(number(l.option_d((1920, 1080))), vec![6, 8], "13 in TV and arcade only");
+        assert_eq!(l.option_d((3840, 2160)).len(), 5);
+        assert_eq!(
+            number(l.option_d((1920, 1080))),
+            vec![6, 8, 11],
+            "13 in TV, arcade and the 14 in RGB Trinitron only"
+        );
     }
 
     #[test]
@@ -1284,7 +1292,7 @@ mod tests {
             .map(|s| (file_number(&l, s.index), s.needs_integrated))
             .collect();
         flags.sort();
-        assert_eq!(flags, vec![(3, true), (5, true), (6, false), (8, false)]);
+        assert_eq!(flags, vec![(3, true), (5, true), (6, false), (8, false), (11, false)]);
         // The same list as the plain suggestions.
         assert_eq!(l.option_d(HOST), d.iter().map(|s| s.index).collect::<Vec<_>>());
         // Every suggestion that needs the integrated tier sets it (else its mask would be averaged away),
@@ -1339,7 +1347,7 @@ mod tests {
         // The saved files load as user presets through the library, next to the shipped ones.
         let lib2 = Library::load(Some(&dir));
         assert!(lib2.warnings.is_empty(), "{:?}", lib2.warnings);
-        assert_eq!(lib2.list().len(), 20);
+        assert_eq!(lib2.list().len(), 22);
         // A shipped preset written back unchanged also round-trips.
         let kv = l.find("kv-trinitron-tv").unwrap();
         let again = Preset::parse("kv.toml", &kv.to_toml(), Origin::Embedded).unwrap();
@@ -1362,7 +1370,7 @@ mod tests {
         fs::write(dir.join("bin.toml"), [0xFFu8, 0xFE, 0x00]).unwrap();
         let l = Library::load(Some(&dir));
         assert!(l.find("x").is_some(), "the good file loads");
-        assert_eq!(l.list().len(), 11);
+        assert_eq!(l.list().len(), 12);
         assert!(
             l.warnings
                 .iter()
@@ -1395,7 +1403,7 @@ mod tests {
         )
         .unwrap();
         let l = Library::load(Some(&dir));
-        assert_eq!(l.list().len(), 11);
+        assert_eq!(l.list().len(), 12);
         assert_eq!(l.find("x").unwrap().params().exposure, 0.9, "the later file wins");
         assert_eq!(l.warnings.len(), 1, "{:?}", l.warnings);
         assert!(
@@ -1436,16 +1444,16 @@ mod tests {
         let ids: Vec<String> = l.list().iter().map(|p| p.id.clone()).collect();
         let mut cur = None;
         let mut seen = Vec::new();
-        for _ in 0..10 {
+        for _ in 0..11 {
             let n = l.next(cur).unwrap();
             seen.push(n.id.clone());
             cur = Some(n.id.as_str());
         }
         assert_eq!(seen, ids);
         assert_eq!(l.next(cur).unwrap().id, ids[0], "wraps");
-        assert_eq!(l.previous(Some(&ids[0])).unwrap().id, ids[9], "wraps back");
+        assert_eq!(l.previous(Some(&ids[0])).unwrap().id, ids[10], "wraps back");
         assert_eq!(l.previous(Some(&ids[4])).unwrap().id, ids[3]);
-        assert_eq!(l.previous(None).unwrap().id, ids[9]);
+        assert_eq!(l.previous(None).unwrap().id, ids[10]);
         assert_eq!(l.next(Some("unknown")).unwrap().id, ids[0]);
         assert!(Library::default().next(None).is_none());
         assert!(Library::default().previous(None).is_none());
@@ -1653,17 +1661,17 @@ mod tests {
         fs::write(dir.join("broken.toml"), sample("bogus_id = 1")).unwrap();
         fs::write(dir.join("note.txt"), "ignored").unwrap();
         let l = Library::load(Some(&dir));
-        assert_eq!(l.list().len(), 11);
+        assert_eq!(l.list().len(), 12);
         let p = l.find("pvm-20m4u").unwrap();
         assert!(matches!(p.origin, Origin::User(_)));
         assert_eq!(p.params().exposure, 0.9);
         // The override is a user preset: it leaves the shipped group for the user group (same name "X" as the
         // other user file, so the id breaks the tie).
-        assert_eq!(l.list()[9].id, "pvm-20m4u");
-        assert_eq!(l.list()[10].id, "x");
+        assert_eq!(l.list()[10].id, "pvm-20m4u");
+        assert_eq!(l.list()[11].id, "x");
         assert_eq!(l.warnings.len(), 1);
         assert!(l.warnings[0].contains("broken.toml") && l.warnings[0].contains("bogus_id"));
-        assert_eq!(Library::load(Some(&dir.join("missing"))).list().len(), 10);
+        assert_eq!(Library::load(Some(&dir.join("missing"))).list().len(), 11);
         assert_eq!(user_dir(Path::new("C:\\a")), Path::new("C:\\a").join("presets"));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1689,8 +1697,8 @@ mod tests {
         let l = Library::load(Some(&dir));
         assert!(l.warnings.is_empty(), "{:?}", l.warnings);
         let ids: Vec<&str> = l.list().iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids.len(), 10 - 1 + 4);
-        let shipped = 9;
+        assert_eq!(ids.len(), 11 - 1 + 4);
+        let shipped = 10;
         assert!(
             !ids[..shipped].contains(&"tv-13in"),
             "the override left the shipped group"
@@ -1725,7 +1733,7 @@ mod tests {
         let l = Library::load(Some(&dir));
         let ids: Vec<String> = l.list().iter().map(|p| p.id.clone()).collect();
         assert_eq!(
-            &ids[10..],
+            &ids[11..],
             ["aaa", "bbb"],
             "user presets after every shipped one, even 'Aaa'"
         );
@@ -1745,10 +1753,10 @@ mod tests {
         assert_eq!(l.previous(Some(&ids[0])).unwrap().id, "bbb", "and back");
         assert_eq!(
             l.previous(Some("aaa")).unwrap().id,
-            ids[9],
+            ids[10],
             "the last shipped precedes the first user preset"
         );
-        assert_eq!(l.next(Some(&ids[9])).unwrap().id, "aaa");
+        assert_eq!(l.next(Some(&ids[10])).unwrap().id, "aaa");
         let _ = fs::remove_dir_all(&dir);
     }
     /// Viewable diagonal of the preset tube (mm).
@@ -1963,7 +1971,7 @@ mod tests {
             assert_eq!(q.phosphor_tail_strength_rgb, [1.0; 3], "{}", p.id);
             // Half the trail in every preset (owner decision 2026-11-21, QUESTIONS PHY-18).
             assert_eq!(q.phosphor_persistence_blend, 0.5, "{}", p.id);
-            let tv = ["kv-trinitron-tv", "slot-tv-26in", "tv-13in"].contains(&p.id.as_str());
+            let tv = ["kv-trinitron-tv", "kv-trinitron-rgb", "slot-tv-26in", "tv-13in"].contains(&p.id.as_str());
             assert_eq!(q.abl_enable, tv, "{}", p.id);
             if tv {
                 assert_eq!(q.abl_threshold_ma, 1.4, "{}", p.id);

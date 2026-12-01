@@ -328,9 +328,10 @@ const WHITE_KEPT_TARGET: f64 = 0.85;
 /// two under what the test measures (auto, the preset's own `mask_depth`). Presets 01, 02, 04, 07, 09 and 10
 /// have no resolved mask on this host (mask peak 1), so auto is the shoulder: any mode that avoids the hard
 /// clip loses at least 1 - 1 / readout of the white, and the scanline readouts are 1.41 to 2.49. Presets 03,
-/// 05, 06 and 08 resolve the mask (peak 2.96 to 3.85): auto is mask_depth, and the target needs a depth of
-/// about 0.05 (a nearly flat mask), so they ship a compromise depth of 0.25 (57 to 63 %).
-const WHITE_KEPT_EXCEPTIONS: [(&str, f64); 10] = [
+/// 05, 06, 08 and 11 resolve the mask (peak 2.96 to 3.85): auto is mask_depth, and the target needs a depth of
+/// about 0.05 (a nearly flat mask), so they ship a compromise depth of 0.25 (57 to 63 %); preset 11 (the 14 in RGB Trinitron, D65 white
+/// and a sharper spot, added for brightness) ships 0.06 and keeps 71 %.
+const WHITE_KEPT_EXCEPTIONS: [(&str, f64); 11] = [
     ("pvm-20m4u", 0.82),
     ("bvm-20f1u", 0.77),
     ("kv-trinitron-tv", 0.61),
@@ -341,6 +342,7 @@ const WHITE_KEPT_EXCEPTIONS: [(&str, f64); 10] = [
     ("arcade-19in", 0.57),
     ("vga-15in", 0.80),
     ("delta-17in", 0.70),
+    ("kv-trinitron-rgb", 0.70),
 ];
 
 /// A texel image of one colour.

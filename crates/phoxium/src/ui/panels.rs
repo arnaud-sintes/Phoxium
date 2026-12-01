@@ -1299,7 +1299,7 @@ mod tests {
     #[test]
     fn new_preset_names_are_validated_and_never_replace_shipped_ones() {
         let lib = Library::embedded();
-        assert!(lib.list().len() <= 10, "at most 10 shipped presets");
+        assert!(lib.list().len() <= 11, "at most 11 shipped presets");
         assert_eq!(preset_id_for("  My Trinitron #2 "), Some("my-trinitron-2".into()));
         assert_eq!(preset_id_for("Été 84"), Some("t-84".into()));
         assert_eq!(preset_id_for("***"), None);

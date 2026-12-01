@@ -439,8 +439,8 @@ fn hotkeys_are_rebound_from_the_menu() {
     rig.finish();
 }
 
-/// The row of the user preset of [`user_preset`] in the combos: the nine shipped presets that remain come first.
-const USER_ROW: usize = 9;
+/// The row of the user preset of [`user_preset`] in the combos: the ten shipped presets that remain come first.
+const USER_ROW: usize = 10;
 
 /// A user preset file with the id of the first shipped preset: the documented override, so it leaves the shipped
 /// group for the user group, after the last shipped preset (row [`USER_ROW`] of the combos, below the
