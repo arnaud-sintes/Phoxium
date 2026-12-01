@@ -123,6 +123,15 @@ pub fn scanline_row_mean(currents: &[f64], first: f64, pitch: f64, profile: &Sca
     sum * pitch / (y1 - y0)
 }
 
+/// The alternate-line filter's factor on the light of output row `row` (TODO item 1b, `beam_line_filter` in
+/// `beam.glsl`; not physical): `gain`, times `1 - depth` on the rows with `(row + phase) mod period = period - 1`
+/// (`period` is 2 to 4 output rows, one dark row in each). `depth` is clamped to [0, 1] and `period` to [2, 4].
+pub fn line_filter_gain(row: i64, period: i64, phase: i64, depth: f64, gain: f64) -> f64 {
+    let period = period.clamp(2, 4);
+    let dark = (row + phase).rem_euclid(period) == period - 1;
+    gain * if dark { 1.0 - depth.clamp(0.0, 1.0) } else { 1.0 }
+}
+
 /// Peak over mean of the scanline structure of a flat field as host pixels see it (T-84 headroom readout): the
 /// largest [`scanline_row_mean`] of a field of equal lines (pitch `pitch`) over host rows `pixel` high, with the
 /// row centred on a line (the summed profile is periodic, symmetric and unimodal, and so is its box
@@ -572,6 +581,23 @@ mod tests {
     use super::*;
     use crate::close;
     use crate::units::{fwhm_from_sigma, sigma_from_fwhm};
+
+    #[test]
+    fn line_filter_darkens_one_row_in_each_period() {
+        // Period 2, phase 0: the odd rows are dark; depth 1 is black.
+        let f = |r| line_filter_gain(r, 2, 0, 1.0, 1.0);
+        assert_eq!((f(0), f(1), f(2), f(3), f(-1), f(-2)), (1.0, 0.0, 1.0, 0.0, 0.0, 1.0));
+        // Phase 1 swaps them; the mean light of black lines over a period of 2 is half, the gain 2 restores it.
+        assert_eq!(line_filter_gain(0, 2, 1, 1.0, 1.0), 0.0);
+        let mean: f64 = (0..2).map(|r| line_filter_gain(r, 2, 0, 1.0, 2.0)).sum::<f64>() / 2.0;
+        assert!(close(mean, 1.0, 1e-12));
+        // Period 3: the third row of each group; depth 0.25 leaves 0.75; the period is clamped to 2..=4.
+        let g: Vec<f64> = (0..6).map(|r| line_filter_gain(r, 3, 0, 0.25, 1.0)).collect();
+        assert_eq!(g, vec![1.0, 1.0, 0.75, 1.0, 1.0, 0.75]);
+        assert_eq!(line_filter_gain(1, 1, 0, 1.0, 1.0), 0.0);
+        assert_eq!(line_filter_gain(3, 9, 0, 1.0, 1.0), 0.0);
+        assert_eq!(line_filter_gain(1, 2, 0, 7.0, 1.0), 0.0);
+    }
 
     /// T-84: peak over mean of the flat-field scanlines. A row far thinner than the line gives the pointwise
     /// ratio: the sum of unit-peak lines at 0 over their mean sigma sqrt(2 pi) / P (at sigma/P = 0.3 from

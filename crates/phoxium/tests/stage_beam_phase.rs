@@ -10,11 +10,11 @@
 
 mod common;
 
-use crt_model::beam::{AmpRaster, BeamOracle, Spot};
+use crt_model::beam::{line_filter_gain, AmpRaster, BeamOracle, Spot};
 use crt_model::interlace::Raster;
 use crt_model::units::fwhm_from_sigma;
 use phoxium::gpu::{Domain, FrameConstants, Headless, ImageF32, Settings, StageInput, StageRun, TargetFormat};
-use phoxium::params::{Params, BEAM_QUALITY_REFERENCE, BEAM_QUALITY_STANDARD};
+use phoxium::params::{Params, BEAM_QUALITY_REFERENCE, BEAM_QUALITY_STANDARD, GEOMETRY_CURVATURE_SPHERICAL};
 
 const PPM: f32 = 4.0;
 
@@ -199,6 +199,88 @@ fn the_manual_phase_shifts_the_raster_and_other_pitches_are_left_alone() {
                 &centred.with_line_phase(true, phase),
                 sigma,
             );
+        }
+    }
+    drop(gpu);
+    common::assert_no_validation_messages(&counter);
+}
+
+/// The alternate-line filter (`beam_line_filter`): on a field of equal lines the filtered image is the unfiltered
+/// one times `crt_model::beam::line_filter_gain` of each output row, for the periods, phases, depths and gains, on the
+/// flat path (both qualities) and on the warp path (a curved faceplate). Off (the default) it is exactly the
+/// unfiltered image.
+#[test]
+fn the_alternate_line_filter_scales_the_rows_by_the_oracle_factor() {
+    let test = "stage_beam_phase line filter";
+    let Some(mut gpu) = common::gpu_or_skip(test) else {
+        return;
+    };
+    let counter = gpu.validation_counter();
+    let fc = tube(12, 16, 3);
+    let amp = flat(&fc);
+    for (curved, quality) in [
+        (false, BEAM_QUALITY_REFERENCE),
+        (false, BEAM_QUALITY_STANDARD),
+        (true, BEAM_QUALITY_STANDARD),
+    ] {
+        let base = Params {
+            geometry_curvature: if curved {
+                GEOMETRY_CURVATURE_SPHERICAL
+            } else {
+                Params::default().geometry_curvature
+            },
+            geometry_radius_mm: 400.0,
+            geometry_eye_distance_mm: 600.0,
+            ..params(1.2, quality)
+        };
+        let plain = screen(&mut gpu, fc, &base, &amp);
+        let off = Params {
+            linefilter_depth: 0.3,
+            linefilter_gain: 2.0,
+            ..base
+        };
+        assert!(!off.linefilter_enable);
+        assert_eq!(
+            screen(&mut gpu, fc, &off, &amp).rgba,
+            plain.rgba,
+            "{test}: off is the plain image"
+        );
+        for (period, phase, depth, gain) in [
+            (2, 0, 1.0, 1.0),
+            (2, 1, 0.6, 1.5),
+            (3, 0, 1.0, 2.0),
+            (4, 3, 0.25, 1.0),
+            (2, 2, 1.0, 1.0),
+        ] {
+            let p = Params {
+                linefilter_enable: true,
+                linefilter_period: period,
+                linefilter_phase: phase,
+                linefilter_depth: depth,
+                linefilter_gain: gain,
+                ..base
+            };
+            let out = screen(&mut gpu, fc, &p, &amp);
+            let mut checked = 0;
+            for y in 0..out.height {
+                let k = line_filter_gain(
+                    i64::from(y),
+                    i64::from(period),
+                    i64::from(phase),
+                    f64::from(depth),
+                    f64::from(gain),
+                );
+                for x in 0..out.width {
+                    let want = f64::from(plain.pixel(x, y)[0]) * k;
+                    let got = f64::from(out.pixel(x, y)[0]);
+                    assert!(
+                        (got - want).abs() <= 2e-3 * want.abs() + 1e-4,
+                        "{test} curved {curved} quality {quality} period {period} phase {phase}: ({x}, {y}) {got} vs {want}"
+                    );
+                    checked += usize::from(plain.pixel(x, y)[0] > 0.05);
+                }
+            }
+            assert!(checked > 100, "{test}: only {checked} lit pixels checked");
         }
     }
     drop(gpu);

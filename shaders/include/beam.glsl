@@ -167,6 +167,20 @@ float beam_line_phase_shift(float first, float pitch) {
     return s + params.beam_line_phase * pitch;
 }
 
+// Alternate-line filter (TODO item 1b; crt_model::beam::line_filter_gain; not physical, off by default): the
+// factor on the light of the host pixel q, by its row in the output (the tube image's row plus the tube rectangle's
+// top): `linefilter_gain`, times 1 - `linefilter_depth` on the rows with (row + phase) mod period = period - 1.
+// Exactly 1 while it is off.
+float beam_line_filter(ivec2 q) {
+    if (!params.linefilter_enable) {
+        return 1.0;
+    }
+    int period = clamp(params.linefilter_period, 2, 4);
+    int row = q.y + int(frame.tube_rect_px.y + 0.5);
+    bool dark = ((row + params.linefilter_phase) % period + period) % period == period - 1;
+    return params.linefilter_gain * (dark ? 1.0 - clamp(params.linefilter_depth, 0.0, 1.0) : 1.0);
+}
+
 BeamRaster beam_raster() {
     BeamRaster r;
     r.pitch = frame.line_pitch_mm * frame.px_per_mm;

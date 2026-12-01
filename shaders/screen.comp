@@ -39,6 +39,6 @@ void main() {
     }
     vec3 l = mask_eval(q) * beam_eval(current_in, q);
     // T-37 review F1: the light is clipped to the visible opening (geometry.glsl): exactly 1 inside, 0 outside.
-    l *= geometry_opening_coverage(q);
+    l *= geometry_opening_coverage(q) * beam_line_filter(q);
     imageStore(light_out, q, round_f16(vec4(l, 1.0)));
 }

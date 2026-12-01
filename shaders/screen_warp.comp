@@ -32,6 +32,6 @@ void main() {
         return;
     }
     vec3 l = mask_eval(q) * beam_warp_eval(q);
-    l *= geometry_opening_coverage(q);
+    l *= geometry_opening_coverage(q) * beam_line_filter(q);
     imageStore(light_out, q, round_f16(vec4(l, 1.0)));
 }

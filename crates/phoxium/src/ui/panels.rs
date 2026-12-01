@@ -195,10 +195,16 @@ pub const PANELS: &[PanelDef] = &[
 pub const MOVED: &[(&str, &str)] = &[("mask_depth", OUTPUT)];
 
 /// One-sentence explanations drawn under a group's subheading, as (group, note).
-pub const GROUP_NOTES: &[(&str, &str)] = &[(
-    "Chromatic aberration",
-    "Colour fringes: red and blue land slightly apart, as on a real tube with imperfect convergence.",
-)];
+pub const GROUP_NOTES: &[(&str, &str)] = &[
+    (
+        "Chromatic aberration",
+        "Colour fringes: red and blue land slightly apart, as on a real tube with imperfect convergence.",
+    ),
+    (
+        "Alternate-line filter",
+        "Not physical: dark rows on the output whatever the picture, for a picture with no 240-line structure of its own.",
+    ),
+];
 
 /// The explanation drawn under the subheading of `group`, if any ([`GROUP_NOTES`]).
 pub fn group_note(group: &str) -> Option<&'static str> {
