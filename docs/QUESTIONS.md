@@ -2137,3 +2137,27 @@ Owner request ("do it properly from end-to-end", to be tested on the 300 Hz lapt
 - **Cadence.** A captured source is not locked to the screen. Options considered: free-running bands over the latest frame (a tear line between two frames at a band boundary, wandering as the clocks drift); restarting the sweep at each captured frame (bands missing or doubled when frames are early or late); a sweep on the output frame counter with the source latched per sweep (chosen: no tear, a regular strobe, a frame shown once or twice now and then like on any display that is not locked, up to one source frame of added latency). A refresh that is not a multiple of the source rate gets a notice.
 - **What was verified.** Oracle unit tests (the bands partition the raster for 2 to 16 refreshes and 1 to 1080 lines, the boost keeps the mean light, the rows tile the tube image); GPU tests under the validation layer with synchronization validation: one band per refresh and five times the light, the beam stages' image identical under all refreshes, a new source frame decoded at once but drawn by the next sweep, the strobe's lit and dark refreshes, no sweep at 60 Hz exactly off, an interlaced field alternating per sweep, persistence keeping the mean and red following the band; the window loop run for 8 s on this 60 Hz screen with a forced count of five refreshes, with and without validation, no message. Not verified: the look at 240 and 300 Hz (the owner's), a real game, an HDR screen.
 - **Known approximations.** Band boundaries are horizontal cuts of the tube image (a tilted line at a boundary can be lit twice for a few pixels); the burn-in charges the frame-integrated light; an interlaced `split_woven_frame` draws half the rows per field before the band gate, which is not specially handled.
+
+## Baking the content-independent part of the chain: step 1 measured (2026-12-02), the split of `screen`
+
+Step 1 of the TODO item "bake the chain" (owner idea 2026-11-27): where does `screen` spend its time, beam, mask or geometry? Method: `tests/perf_profile.rs` (release, RTX A2000 Laptop GPU, headless, the whole chain into a BGRA8 target at 1920 x 1080, a game-like frame, 7 rounds of 6-frame bursts, GPU ms of `screen`), with `PHOXIUM_PROFILE_SET` switching one piece off for every scenario: `mask_enabled=false`, `geometry_curvature=flat`, both; then the spot width changed. Machine otherwise idle.
+
+| Source -> 1920 x 1080 | base | mask off | flat | both off |
+|---|---|---|---|---|
+| 320 x 240, defaults | 0.75 | 0.74 | 0.76 | 0.75 |
+| 320 x 240, 01 flat | 1.33 | 1.29 | 1.43 | 1.29 |
+| 320 x 240, 01 (cylindrical) | 1.53 | 1.48 | 1.39 | 1.33 |
+| 320 x 240, 05 (spherical, slot mask) | 2.18 | 1.99 | 2.06 | 1.86 |
+| 1920 x 1080, defaults | 7.1 | 7.3 | 7.6 | 7.8 |
+| 1920 x 1080, 01 flat | 34.7 | 34.9 | 37.1 | 37.8 |
+| 1920 x 1080, 01 | 35.9 | 37.3 | 36.1 | 39.0 |
+| 1920 x 1080, 05 | 63.2 | 64.2 | 67.7 | 68.4 |
+
+Spot width at a 1080p source (every scenario given the same `beam_fwhm_mid_mm` / `beam_fwhm_peak_mm`): 0.3 / 0.5 mm gives 4.9 (defaults), 24.5 (01 flat), 52.2 (01), 50.7 (05) ms; 1.0 / 1.7 mm gives 15.4, 61.4, 64.8, 69.6 ms.
+
+Reading:
+- **The mask and the geometry cost nothing measurable in `screen`.** On a 1080p source switching them off changes the stage by -3 % to +10 % (noise: the "off" columns are not faster); on a 320 x 240 game the most they hold is 0.1 to 0.3 ms of the 0.75 to 2.2 ms (preset 05, both off: 2.18 to 1.86). A baked geometry map or mask map would save at most that, in the case that is already cheap, and nothing in the case that is expensive.
+- **The beam is the cost, and it follows the spot width and the source size.** At a 1080p source `screen` rises from 4.9 to 15.4 ms on the defaults, and 24.5 to 61.4 ms on `01 flat`, as the spot grows from 0.3 to 1.0 mm: more source lines and amplifier samples under every spot, which is what the beam sums (and what cannot be baked, it depends on the picture). The 05 preset is the dearest because of its wide spot (1.0 to 1.7 mm), not its spherical faceplate or its slot mask.
+- **The rest of the chain for a 320 x 240 game** (preset 05, total 3.46 ms): `amp` 0.35, `gun` 0.07, `phosphor` 0.58, `optics` 0.14, `screen` 2.18; the gun law, white balance and colour matrix lookup would save part of 0.07 ms, and fusing `phosphor` and `optics` part of 0.7 ms, against a 16.7 ms refresh: not worth the code and the equality tests.
+
+Decision (the TODO's own stopping rule: "stopping after the first if the numbers do not justify the rest"): steps 2 to 4 (cached geometry and mask maps, specialisation constants, pass fusion) are **dropped**. The performance item that is left is the resample-first path for sources with at least as many lines as the tube raster (the entry "`screen` on big sources" above), which attacks the beam itself, where the milliseconds are.
