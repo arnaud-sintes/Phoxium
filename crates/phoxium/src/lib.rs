@@ -12,6 +12,7 @@ pub mod colour_sets;
 pub mod controls;
 pub mod crash;
 pub mod diag;
+pub mod gamepad;
 pub mod gpu;
 pub mod headroom;
 pub mod hotkeys;

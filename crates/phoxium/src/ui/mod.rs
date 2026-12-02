@@ -110,6 +110,9 @@ pub struct UiState {
     pub low_latency: bool,
     /// `[global.output] keep_awake`: the PC is kept awake while the output runs.
     pub keep_awake: bool,
+    /// `[global.gamepad] enabled` and the chord in force (`gamepad::chord_text`): the Display and pacing section.
+    pub gamepad: bool,
+    pub gamepad_chord: String,
     /// Whether the swapchain presents without waiting for the vertical blank now (false when the surface offers no
     /// such mode, whatever was asked).
     pub tearing_active: bool,
@@ -321,6 +324,8 @@ pub struct UiOutput {
     pub low_latency: Option<bool>,
     /// Keep-awake switched in the Display and pacing section.
     pub keep_awake: Option<bool>,
+    /// Gamepad control switched in the Display and pacing section.
+    pub gamepad: Option<bool>,
     /// Max capture rate switched in the Display and pacing section.
     pub max_capture_rate: Option<bool>,
     /// A snapshot asked in the Display and pacing section (save a PNG, or copy to the clipboard).
@@ -553,6 +558,10 @@ pub struct Ui {
     split_multiplier: bool,
     /// Manual limits move in whole source pixels when a multiplier is known ("Snap to source pixels").
     snap_limits: bool,
+    /// The window list's keys from the gamepad, and whether the pad had a key down for the menu (a neutral reading
+    /// follows when it goes: [`Ui::gamepad`]).
+    pad_picker: crate::gamepad::PickerKeys,
+    pad_live: bool,
     /// Dropped last (declared last, and `Drop for Ui` shuts the renderer down before).
     imgui: ImContext,
 }
@@ -568,9 +577,12 @@ impl Ui {
         let mut imgui = ImContext::create();
         imgui.set_ini_filename(None::<String>)?;
         imgui.set_log_filename(None::<String>)?;
-        // Keyboard navigation (arrows, Enter, Tab between widgets) inside the menu.
-        let flags = imgui.io().config_flags() | ConfigFlags::NAV_ENABLE_KEYBOARD;
+        // Keyboard navigation (arrows, Enter, Tab between widgets) inside the menu, and the gamepad's (`Ui::gamepad`
+        // feeds the keys; the backend says it has a pad).
+        let flags = imgui.io().config_flags() | ConfigFlags::NAV_ENABLE_KEYBOARD | ConfigFlags::NAV_ENABLE_GAMEPAD;
         imgui.io_mut().set_config_flags(flags);
+        let backend = imgui.io().backend_flags() | dear_imgui_rs::BackendFlags::HAS_GAMEPAD;
+        imgui.io_mut().set_backend_flags(backend);
         // The theme (colours, metrics at 100 %) and its fonts, before the renderer sees the atlas.
         let fonts = theme::load_fonts(&mut imgui);
         theme::apply(imgui.style_mut(), 1.0);
@@ -691,6 +703,8 @@ impl Ui {
             prefs: config.source_prefs,
             split_multiplier: false,
             snap_limits: true,
+            pad_picker: Default::default(),
+            pad_live: false,
             imgui,
         };
         if let Some(out) = ui.output {
@@ -893,6 +907,56 @@ impl Ui {
         self.picker.missing_icons()
     }
 
+    /// One key of the window list (a virtual-key code, from the keyboard or the gamepad): true when the list used it.
+    fn picker_key(&mut self, vk: usize) -> bool {
+        let (used, action) = self.picker.on_key(vk);
+        if let Some(a) = action {
+            self.picker_action(a);
+        }
+        used
+    }
+
+    /// The gamepad reading while a pad is connected (`gamepad::Tracker::for_ui`: without the chord). The window list
+    /// takes the keys of [`gamepad::PickerKeys`]; the settings get Dear ImGui's gamepad keys (navigation with the
+    /// D-pad or the left stick, A to act, B to go back, the shoulders to tweak slowly or fast), and with Start
+    /// closing the menu (`gamepad::Tracker`). Closed, nothing is given; the keys still down when the menu closes
+    /// or the pad goes are released by one neutral reading.
+    pub fn gamepad(&mut self, pad: &crate::gamepad::Pad, now: Instant) {
+        if !self.menu.is_open() {
+            if self.pad_live {
+                self.pad_live = false;
+                self.pad_keys(&crate::gamepad::Pad::default());
+            }
+            return;
+        }
+        match self.view {
+            View::Picker => {
+                self.pad_picker_keys(pad, now);
+                if self.pad_live {
+                    self.pad_live = false;
+                    self.pad_keys(&crate::gamepad::Pad::default());
+                }
+            }
+            View::Settings => {
+                self.pad_live = true;
+                self.pad_keys(pad);
+            }
+        }
+    }
+
+    fn pad_picker_keys(&mut self, pad: &crate::gamepad::Pad, now: Instant) {
+        for vk in self.pad_picker.keys(pad, now) {
+            self.picker_key(vk);
+        }
+    }
+
+    fn pad_keys(&mut self, pad: &crate::gamepad::Pad) {
+        let io = self.imgui.io_mut();
+        for (key, down, value) in crate::gamepad::imgui_keys(pad) {
+            io.add_key_analog_event(key, down, value);
+        }
+    }
+
     /// Shows or hides the read-only stats overlay (T-52b). It never takes input or focus.
     pub fn toggle_overlay(&mut self) {
         self.overlay = !self.overlay;
@@ -966,11 +1030,7 @@ impl Ui {
         // The picker's keys and its search text (A23): handled here, Dear ImGui never sees them.
         if open && self.view == View::Picker {
             if msg == input::WM_KEYDOWN {
-                let (used, action) = self.picker.on_key(wparam);
-                if let Some(a) = action {
-                    self.picker_action(a);
-                }
-                if used {
+                if self.picker_key(wparam) {
                     return true;
                 }
             } else if msg == input::WM_CHAR && self.picker.on_char(wparam) {
@@ -1321,6 +1381,10 @@ impl crate::controls::UiHook for Ui {
     fn capture_chord(&mut self, pressed: Action, chord: Chord) -> bool {
         Ui::capture_chord(self, pressed, chord)
     }
+
+    fn gamepad(&mut self, pad: &crate::gamepad::Pad, now: Instant) {
+        Ui::gamepad(self, pad, now);
+    }
 }
 
 impl UiPass for Ui {
@@ -1469,6 +1533,10 @@ impl UiPass for Ui {
             if r.frame_cap.is_some() {
                 self.out.frame_cap = r.frame_cap;
                 self.state.frame_cap = r.frame_cap.unwrap_or(0);
+            }
+            if let Some(on) = r.gamepad {
+                self.out.gamepad = Some(on);
+                self.state.gamepad = on;
             }
             if let Some(on) = r.keep_awake {
                 self.out.keep_awake = Some(on);

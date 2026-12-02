@@ -635,6 +635,10 @@ pub fn run() -> Res<()> {
         current_preset,
         output::default_outer_size(windowed_size),
     );
+    if let Some(script) = &args.gamepad_script {
+        live.set_gamepad_script(script.clone());
+        println!("gamepad: scripted");
+    }
     // A23: the parameters a new source starts from: the preset in force with the global overrides, no profile.
     let base_params = |live: &live::Live| -> crate::params::Params {
         match live.current_preset().and_then(|id| live.library().find(id)) {
@@ -1663,6 +1667,9 @@ pub fn run() -> Res<()> {
             ui_state.tearing = live.tearing();
             ui_state.low_latency = live.low_latency();
             ui_state.keep_awake = live.keep_awake();
+            ui_state.gamepad = live.gamepad();
+            ui_state.gamepad_chord =
+                crate::gamepad::chord_text(crate::gamepad::chord_or_default(live.gamepad_chord()).0);
             output::set_keep_awake(live.keep_awake());
             ui_state.tearing_active = renderer.tearing_active();
             if tearing_reported != ui_state.tearing_active {
@@ -1783,6 +1790,9 @@ pub fn run() -> Res<()> {
             }
             if let Some(on) = changes.keep_awake {
                 live.set_keep_awake(on);
+            }
+            if let Some(on) = changes.gamepad {
+                live.set_gamepad(on);
             }
             if let Some(on) = changes.max_capture_rate {
                 live.set_max_capture_rate(on);

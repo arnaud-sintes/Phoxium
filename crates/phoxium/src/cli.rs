@@ -94,6 +94,9 @@ Usage: phoxium [options]
                        0 = wait forever
   --exit-on-lost       exit when the captured window closes instead of waiting for it
   --exit-after <secs>  quit after some seconds (for automated tests)
+  --gamepad-script <steps>
+                       replay a gamepad in place of the real one, for automated tests: steps like
+                       500=L3+R3;900=;1500=RIGHT (milliseconds=buttons joined by +, nothing = released)
   --allow-multiple     do not refuse to start when another Phoxium runs (one at a time by default: two would
                        share the settings and the burn-in state); runs with --exit-after, --snapshot or
                        --save-capture are never refused
@@ -150,6 +153,8 @@ pub struct Args {
     /// `--detect-bars <png>`: the offline picture-area diagnostic.
     pub detect_bars: Option<String>,
     pub exit_after: Option<f64>,
+    /// `--gamepad-script <steps>`: a scripted pad in place of the real one (live checks, `gamepad::Script`).
+    pub gamepad_script: Option<crate::gamepad::Script>,
     /// `--allow-multiple`: skip the one-instance guard (see [`crate::instance`]).
     pub allow_multiple: bool,
     /// `--reset-burnin`: the burn-in wear map starts as a new tube (T-43).
@@ -455,6 +460,7 @@ pub fn parse_from(args: impl IntoIterator<Item = String>) -> Res<Args> {
             "--exit-on-lost" => a.lost.exit_on_lost = true,
             "--allow-multiple" => a.allow_multiple = true,
             "--exit-after" => a.exit_after = Some(number("--exit-after", &value("--exit-after")?)?),
+            "--gamepad-script" => a.gamepad_script = Some(crate::gamepad::Script::parse(&value("--gamepad-script")?)?),
             "--log" => a.log = Some(value("--log")?),
             "--pattern" => a.pattern = Some(value("--pattern")?),
             "--pattern-size" => a.pattern_size = Some(patterns::parse_size(&value("--pattern-size")?)?),

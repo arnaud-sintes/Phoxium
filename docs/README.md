@@ -42,6 +42,7 @@ That is all: no command line is needed. The whole-number upscale of the game and
 - Once a window is captured, the output never takes the keyboard focus from it, except while the settings menu is open (it gives the focus back when it closes).
 - These keys are **global**: while Phoxium runs, F10 and F11 reach no other program, the game included. Every key, Quit included, can be changed in the menu (GPU and system, Hotkeys).
 - Click-through sends the mouse to the window under the output (the game under a fullscreen output).
+- **Gamepad** (an Xbox-compatible pad, for a PC with no keyboard or mouse): hold both stick clicks (L3 + R3) for a quarter of a second and let go to open or close the menu, which the pad then drives (D-pad or left stick, A, B, Start to close); hold them and press the D-pad right or left (next or previous preset), up (A/B bypass), down (overlay), A (snapshot), B (fullscreen) or Start (quit). The game still receives its own presses, which is why the chord is two stick clicks. On by default, changeable in `settings.toml`; not checked with a real pad yet (`REFERENCE.md`, "Gamepad control and RetroArch", also has the RetroArch and RetroBat recipe).
 
 ## The menu, presets and main controls
 

@@ -754,6 +754,8 @@ fn preview_state() -> UiState {
         frame_cap: 0,
         tearing: false,
         keep_awake: false,
+        gamepad: true,
+        gamepad_chord: "L3+R3".to_string(),
         low_latency: false,
         tearing_active: false,
         max_capture_rate: false,
@@ -1537,4 +1539,43 @@ fn panel_preview_images() {
         rig.click_item("search");
         rig.type_text("colour variant");
     });
+}
+
+/// The gamepad drives the menu: Dear ImGui's gamepad navigation gets the pad through `Ui::gamepad` (D-pad down moves
+/// to the next entry of an open combo, A selects it), as the keyboard test above does with Down and Enter; with the
+/// menu closed the pad gives the UI nothing.
+#[test]
+fn a_gamepad_navigates_the_menu() {
+    use phoxium::gamepad::{btn, Pad};
+    let _g = lock();
+    let Some(mut rig) = Rig::new("a_gamepad_navigates_the_menu", 800, 720) else {
+        return;
+    };
+    let pad = |rig: &mut Rig, buttons: u16| {
+        rig.ui.gamepad(&Pad::with(buttons), std::time::Instant::now());
+        rig.frame(&[]);
+        rig.frame(&[]);
+    };
+    // Closed: the pad changes nothing (no frame is drawn for it).
+    pad(&mut rig, btn::DOWN);
+    pad(&mut rig, 0);
+    assert!(!rig.ui.is_open());
+    rig.open_menu();
+    // The headroom mode combo opened with the pointer; the pad takes over: Down, A.
+    let mode = rig.state.params.output_headroom_mode;
+    let modes = phoxium::params::meta("output_headroom_mode").unwrap().values.len() as u32;
+    rig.click(MenuRects::at(rig.ui.menu_rects().headroom_mode, 0.3, 0.5));
+    pad(&mut rig, btn::DOWN);
+    pad(&mut rig, 0);
+    pad(&mut rig, btn::A);
+    pad(&mut rig, 0);
+    rig.frame(&[]);
+    let new = rig.state.params.output_headroom_mode;
+    eprintln!("headroom mode by pad: {mode} -> {new} (of {modes})");
+    assert_eq!(
+        new,
+        (mode + 1) % modes,
+        "the pad's Down and A did not select the next mode"
+    );
+    rig.finish();
 }

@@ -163,6 +163,20 @@ pub fn pacing_section(ui: &Frame, fonts: &Fonts, state: &super::UiState, r: &mut
     if ui.is_item_hovered() {
         theme::tooltip(ui, KEEP_AWAKE_TOOLTIP);
     }
+    let mut gamepad = state.gamepad;
+    if ui.checkbox("Gamepad control", &mut gamepad) {
+        r.gamepad = Some(gamepad);
+    }
+    record(ui, r, "gamepad");
+    if ui.is_item_hovered() {
+        theme::tooltip(
+            ui,
+            &format!(
+                "Control Phoxium from an Xbox-compatible pad (XInput), for a PC with no keyboard or mouse. Hold {chord} for a quarter of a second and let go to open or close this menu; hold it and press the D-pad right or left (next or previous preset), up (A/B bypass), down (stats overlay), A (snapshot), B (fullscreen or windowed), Start (quit). In the menu the D-pad or the left stick moves, A acts, B goes back, the shoulders tweak slowly or fast, Start closes. The game keeps receiving its own presses: the chord is two stick clicks so that it is rarely pressed by accident. The chord is [global.gamepad] chord in the settings file. Saved in [global.gamepad] enabled.",
+                chord = state.gamepad_chord.replace('+', " + ")
+            ),
+        );
+    }
     let mut max_rate = state.max_capture_rate;
     if ui.checkbox("Max capture rate (lift the 60 fps limit)", &mut max_rate) {
         r.max_capture_rate = Some(max_rate);

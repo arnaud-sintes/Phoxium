@@ -29,6 +29,9 @@ pub trait UiHook {
     fn capture_chord(&mut self, _pressed: Action, _chord: crate::hotkeys::Chord) -> bool {
         false
     }
+    /// The gamepad reading, minus the chord (`gamepad::Tracker::for_ui`): the menu or the window list, when shown,
+    /// navigate with it. Called every loop iteration while a pad is connected.
+    fn gamepad(&mut self, _pad: &crate::gamepad::Pad, _now: std::time::Instant) {}
 }
 
 /// A stand-in for the UI (tests, code without a window): the menu never opens and the overlay does nothing.

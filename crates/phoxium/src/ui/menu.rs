@@ -143,7 +143,33 @@ fn window_exists(h: isize) -> bool {
 
 fn set_foreground(h: isize) -> bool {
     // SAFETY: plain call on a window handle; a stale handle makes it fail, nothing else.
-    unsafe { windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(hwnd(h)) }.as_bool()
+    if unsafe { windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(hwnd(h)) }.as_bool() {
+        return true;
+    }
+    // Refused: Windows gives the foreground only to the process that got the last input. A hotkey counts, the
+    // gamepad (read by XInput, no input event) does not. The thread of the foreground window shares its input
+    // queue for the length of the call, which lifts the restriction; nothing is sent to that window.
+    steal_foreground(h)
+}
+
+/// `SetForegroundWindow` through a shared input queue with the foreground window's thread (the fallback of
+/// [`set_foreground`]). True when `h` is the foreground window afterwards.
+fn steal_foreground(h: isize) -> bool {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow};
+    // SAFETY: plain queries and calls on window handles and thread ids; every failure leaves the foreground as it
+    // is, and the queue is detached again before returning.
+    unsafe {
+        let fg = GetForegroundWindow();
+        let fg_thread = GetWindowThreadProcessId(fg, None);
+        let me = GetCurrentThreadId();
+        let attached = fg_thread != 0 && fg_thread != me && AttachThreadInput(me, fg_thread, true).as_bool();
+        let ok = SetForegroundWindow(hwnd(h)).as_bool() || GetForegroundWindow() == hwnd(h);
+        if attached {
+            let _ = AttachThreadInput(me, fg_thread, false);
+        }
+        ok
+    }
 }
 
 impl Menu {
@@ -329,6 +355,8 @@ pub struct MenuResult {
     pub low_latency: Option<bool>,
     /// Keep-awake switched (Display and pacing section).
     pub keep_awake: Option<bool>,
+    /// Gamepad control switched in the Display and pacing section.
+    pub gamepad: Option<bool>,
     /// Max capture rate switched (Display and pacing section).
     pub max_capture_rate: Option<bool>,
     /// A snapshot asked (Display and pacing section).

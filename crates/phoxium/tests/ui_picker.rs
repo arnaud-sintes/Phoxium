@@ -514,3 +514,39 @@ fn source_section_preview_image() {
     assert_eq!(rig.actions.last(), Some(&SourceAction::Detach));
     rig.finish();
 }
+
+/// The window list from a gamepad alone (an HTPC with no keyboard): D-pad down and up move the selection, A attaches
+/// it, X deletes a search character and B (Escape) does what Esc does (nothing without a source); the chord's
+/// buttons never reach the list.
+#[test]
+fn the_window_list_is_chosen_with_a_gamepad() {
+    use phoxium::gamepad::{btn, Pad};
+    let _g = lock();
+    let Some(mut rig) = Rig::new("the_window_list_is_chosen_with_a_gamepad", 1280, 720) else {
+        return;
+    };
+    rig.picker_with_windows();
+    assert_eq!(rig.ui.picker().selected, Some(0x101));
+    let base = std::time::Instant::now();
+    let mut at = 0u64;
+    let mut press = |rig: &mut Rig, buttons: u16| {
+        // A press and its release, 200 ms apart (below the repeat delay).
+        for b in [buttons, 0] {
+            rig.ui
+                .gamepad(&Pad::with(b), base + std::time::Duration::from_millis(at));
+            at += 200;
+            rig.frame(&[]);
+        }
+    };
+    press(&mut rig, btn::DOWN);
+    press(&mut rig, btn::DOWN);
+    press(&mut rig, btn::UP);
+    assert_eq!(rig.ui.picker().selected, Some(0x102));
+    press(&mut rig, btn::A);
+    assert_eq!(rig.actions, [SourceAction::Attach(0x102)]);
+    // B: nothing to cancel without a source, the picker stays.
+    press(&mut rig, btn::B);
+    assert!(rig.ui.picker_open());
+    assert!(!rig.actions.contains(&SourceAction::Cancel));
+    rig.finish();
+}

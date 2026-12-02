@@ -302,6 +302,35 @@ impl CaptureSettings {
     }
 }
 
+/// Gamepad control (`[global.gamepad]`): read with XInput, on by default so that a PC with no keyboard can open the
+/// menu. Written only when it differs from the default. Menu: Interface, "Gamepad control".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GamepadSettings {
+    /// The pad is read: the chord opens the menu, the shortcuts and the navigation work. A value of another type
+    /// reads as on.
+    #[serde(deserialize_with = "lenient_true")]
+    pub enabled: bool,
+    /// The chord held to open the menu and to run the shortcuts, buttons joined by `+` (`gamepad::parse_chord`):
+    /// `L3+R3` by default. A text that is not a chord reads as the default, with a warning.
+    pub chord: String,
+}
+
+impl Default for GamepadSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            chord: crate::gamepad::DEFAULT_CHORD.to_string(),
+        }
+    }
+}
+
+impl GamepadSettings {
+    pub fn is_default(&self) -> bool {
+        *self == GamepadSettings::default()
+    }
+}
+
 /// The window the user attached to last (source selection, A23): the source-profile key (executable and class)
 /// and the title as a hint. Written on every attach; used at start when `ask_at_start` is off.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -410,6 +439,9 @@ pub struct Global {
     /// file without it follows the default.
     #[serde(skip_serializing_if = "CaptureSettings::is_default")]
     pub capture: CaptureSettings,
+    /// Gamepad control (`[global.gamepad]`): written only when it differs from the default.
+    #[serde(skip_serializing_if = "GamepadSettings::is_default")]
+    pub gamepad: GamepadSettings,
     /// Source selection: ask at start, lost-source wait, last choice (`[global.source]`, A23).
     pub source: SourceSettings,
 }
@@ -425,6 +457,7 @@ impl Default for Global {
             output: OutputState::default(),
             gpu: GpuSettings::default(),
             capture: CaptureSettings::default(),
+            gamepad: GamepadSettings::default(),
             source: SourceSettings::default(),
         }
     }
@@ -736,6 +769,7 @@ impl Settings {
         g.ui.scale = UiScale::Auto;
         g.gpu = GpuSettings::default();
         g.capture = CaptureSettings::default();
+        g.gamepad = GamepadSettings::default();
         g.output.click_through = false;
         g.output.frame_cap = 0;
         g.output.tearing = false;
@@ -2227,6 +2261,33 @@ mod tests {
         let old: Settings =
             toml::from_str("version = 1\n[[source]]\nexe = \"x.exe\"\nclass = \"X\"\nscale = 3\n").unwrap();
         assert!(old.sources[0].look.is_none() && !old.global.source.auto_attach);
+    }
+
+    /// Gamepad control: on with the chord L3+R3 by default and in a file of an earlier build (no table), written
+    /// only when changed, a wrong type reads as on, a chord of another type reads as the default text, and "Reset
+    /// everything" brings the defaults back.
+    #[test]
+    fn gamepad_defaults_on_and_round_trips() {
+        let d = Settings::default();
+        assert!(d.global.gamepad.enabled && d.global.gamepad.chord == "L3+R3" && d.global.gamepad.is_default());
+        assert!(!d.to_toml().unwrap().contains("gamepad"), "the default is not written");
+        let old: Settings = toml::from_str("version = 1\n[global.output]\nclick_through = true\n").unwrap();
+        assert!(old.global.gamepad.enabled);
+        let mut s = Settings::default();
+        s.global.gamepad.enabled = false;
+        s.global.gamepad.chord = "LB+RB+BACK".to_string();
+        let text = s.to_toml().unwrap();
+        assert!(
+            text.contains("[global.gamepad]") && text.contains("enabled = false"),
+            "{text}"
+        );
+        let back: Settings = toml::from_str(&text).unwrap();
+        assert_eq!(back.global.gamepad, s.global.gamepad);
+        let odd: Settings = toml::from_str("version = 1\n[global.gamepad]\nenabled = \"no\"\n").unwrap();
+        assert!(odd.global.gamepad.enabled, "a value of another type reads as on");
+        assert_eq!(odd.global.gamepad.chord, "L3+R3");
+        s.reset_everything();
+        assert!(s.global.gamepad.is_default());
     }
 
     /// Keep-awake (TODO Low): off by default and in a file of an earlier build (no key), round-trips, a wrong type

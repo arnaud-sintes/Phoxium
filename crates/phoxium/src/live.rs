@@ -49,6 +49,8 @@ pub struct Live {
     look_owner: Option<(String, String)>,
     /// Where the edits of a look that is gone are put until the loop switches the owner ([`Live::layer_mut`]).
     orphan: (String, std::collections::BTreeMap<String, toml::Value>),
+    /// The gamepad (`[global.gamepad]`): read every loop iteration, its chord actions run as the hotkeys do.
+    pad: crate::gamepad::Input,
 }
 
 /// How long the settings wait after the last menu change before they are written (a drag writes once).
@@ -87,7 +89,32 @@ impl Live {
             hold_key: None,
             look_owner: None,
             orphan: Default::default(),
+            pad: crate::gamepad::Input::new(None),
         }
+    }
+
+    /// Replaces the gamepad by a scripted one (`--gamepad-script`, live checks): the real pad is not read.
+    pub fn set_gamepad_script(&mut self, script: crate::gamepad::Script) {
+        self.pad = crate::gamepad::Input::new(Some(script));
+    }
+
+    /// Whether the gamepad is read (`[global.gamepad] enabled`).
+    pub fn gamepad(&self) -> bool {
+        self.settings.global.gamepad.enabled
+    }
+
+    /// Gamepad control on or off (the menu row), written at once.
+    pub fn set_gamepad(&mut self, on: bool) {
+        if self.settings.global.gamepad.enabled != on {
+            self.settings.global.gamepad.enabled = on;
+            self.mark_dirty();
+            self.flush_settings(true);
+        }
+    }
+
+    /// The chord of the gamepad as the settings hold it (`[global.gamepad] chord`).
+    pub fn gamepad_chord(&self) -> &str {
+        &self.settings.global.gamepad.chord
     }
 
     /// One loop iteration: drains the hotkey actions, follows a monitor change, and sets the host cursor
@@ -123,6 +150,22 @@ impl Live {
             if let Some(command) = controls::dispatch(action, &mut self.controls, ui) {
                 self.run(command, hwnd, renderer, params, lost);
             }
+        }
+        // The gamepad: the chord and its shortcuts run the same actions; the menu (or the window list) gets the pad.
+        let pad = self.pad.poll(
+            self.settings.global.gamepad.enabled,
+            &self.settings.global.gamepad.chord,
+            std::time::Instant::now(),
+            ui.menu_open(),
+        );
+        for action in pad.actions {
+            println!("gamepad: {}", action.describe());
+            if let Some(command) = controls::dispatch(action, &mut self.controls, ui) {
+                self.run(command, hwnd, renderer, params, lost);
+            }
+        }
+        if let Some(p) = pad.ui {
+            ui.gamepad(&p, std::time::Instant::now());
         }
         if output::take_display_changed() {
             let monitors = output::monitor_irects();
