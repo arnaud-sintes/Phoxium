@@ -25,6 +25,8 @@ const FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/encode.frag.sp
 pub(in crate::gpu) const BINDING_INPUT: u32 = 2;
 /// Binding of the clip counters (storage buffer of [`CLIP_BYTES`] bytes).
 pub(in crate::gpu) const BINDING_CLIP: u32 = 3;
+/// Binding of the decoded source, for the split view (`compare_split`; combined image sampler, `texelFetch`).
+pub(in crate::gpu) const BINDING_RAW: u32 = 4;
 /// Size of the clip counter buffer: `over_white` and `out_of_gamut`, two `u32`.
 pub(in crate::gpu) const CLIP_BYTES: usize = 8;
 
@@ -146,6 +148,7 @@ impl Encode {
             f,
             super::binding(BINDING_INPUT, vk::DescriptorType::COMBINED_IMAGE_SAMPLER, STAGES),
             super::binding(BINDING_CLIP, vk::DescriptorType::STORAGE_BUFFER, STAGES),
+            super::binding(BINDING_RAW, vk::DescriptorType::COMBINED_IMAGE_SAMPLER, STAGES),
         ];
         self.set_layout =
             d.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings), None)?;

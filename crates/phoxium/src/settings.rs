@@ -43,6 +43,7 @@ pub const DEFAULT_HOTKEYS: &[(&str, &str)] = &[
     ("toggle_click_through", "Ctrl+Alt+F6"),
     ("snapshot", "Ctrl+Alt+F2"),
     ("hold_bypass", "Ctrl+Alt+Insert"),
+    ("toggle_compare", "Ctrl+Alt+F5"),
 ];
 
 /// The generation of the default hotkeys a file was written with (`[global] hotkey_defaults`): 1 (the key is
@@ -972,6 +973,9 @@ pub fn record_edit(
 ) -> bool {
     let mut changed = false;
     for m in PARAMS_META {
+        if crate::quality::SESSION_PARAM_IDS.contains(&m.id) {
+            continue;
+        }
         let (Some(b), Some(a)) = (before.get(m.id), after.get(m.id)) else {
             continue;
         };

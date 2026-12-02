@@ -174,7 +174,18 @@ impl Live {
                 println!("output: monitors changed, {}", describe(&p, &monitors));
             }
         }
-        output::set_cursor_hidden(!ui.wants_input());
+        // The split view's divider: where it is for the window procedure (a mouse drag moves it, the new position
+        // comes back here), and the cursor shows while the view is on so that the divider can be found and grabbed.
+        let split_on = params.compare_split && params.source_rotation == crate::params::SOURCE_ROTATION_OFF;
+        match renderer.raster_x().filter(|_| split_on) {
+            Some((x0, x1)) => output::set_split(true, x0, x1, params.compare_position),
+            None => output::set_split(false, 0.0, 0.0, 0.0),
+        }
+        if let Some(p) = output::take_split_position() {
+            params.compare_position = p;
+            renderer.set_params(*params);
+        }
+        output::set_cursor_hidden(!(ui.wants_input() || split_on));
         // Follows the framed window about once a second, so a rectangle is known at exit even when the window
         // cannot be read then (minimised).
         if self.mode.mode == WindowMode::Windowed && self.last_follow.elapsed() >= std::time::Duration::from_secs(1) {
@@ -241,6 +252,11 @@ impl Live {
                 self.save_window_rect();
             }
             Command::Snapshot => self.snapshot_request = Some(crate::snapshot::Kind::Save),
+            Command::ToggleCompare => {
+                params.compare_split = !params.compare_split;
+                renderer.set_params(*params);
+                println!("split view: {}", if params.compare_split { "on" } else { "off" });
+            }
             Command::ToggleClickThrough => {
                 let on = !self.click_through();
                 self.set_click_through(hwnd, on);

@@ -35,6 +35,9 @@
 
 layout(set = 0, binding = 2) uniform sampler2D linear_in;
 
+// The source as decoded (linear light, native size, `decode`'s output), for the split view (`compare_split`).
+layout(set = 0, binding = 4) uniform sampler2D raw_in;
+
 // Clip counters (per frame in flight), in device-local memory: cleared on the GPU before this pass and copied to
 // a host-visible buffer after it. They were in host memory until 2026-11-20, where every atomic crossed the bus:
 // 3 to 3.5 ms at 1920 x 1080 when most pixels clip (a 1-px checker, noise), 0.13 ms in device memory.
@@ -111,6 +114,30 @@ void main() {
         q = ivec2(d.y, frame.tube_size.y - 1 - d.x);
     }
     q = clamp(q, ivec2(0), frame.tube_size - 1);
+    // Split view (`compare_split`): left of the divider the source as it is, right of it the CRT. The source is the
+    // decoded picture placed in the raster rectangle (the tube image without the skirt margin) by nearest sampling,
+    // as its drive codes (decode keeps the source codes with the identity transfer: the codes the source would show
+    // on this display), no beam, mask, glow, exposure or colour matrix; outside the raster the surround
+    // colour. The divider is two pixels of panel white. Not on a turned tube (TATE).
+    if (params.compare_split && params.source_rotation == SOURCE_ROTATION_OFF) {
+        vec4 raster_rect = vec4(r.xy + vec2(frame.raster_margin), r.zw - vec2(frame.raster_margin));
+        float split_x = floor(raster_rect.x + params.compare_position * (raster_rect.z - raster_rect.x) + 0.5);
+        if (f.x < split_x) {
+            vec2 uv = (vec2(q) + 0.5 - vec2(frame.raster_margin)) / max(vec2(frame.tube_size - 2 * frame.raster_margin), vec2(1.0));
+            if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) {
+                out_color = vec4(clamp(params.source_surround_color, vec3(0.0), vec3(1.0)), 1.0);
+                return;
+            }
+            ivec2 n = textureSize(raw_in, 0);
+            vec3 raw = texelFetch(raw_in, ivec2(floor(uv * vec2(n))), 0).rgb;
+            out_color = vec4(dither(clamp(raw, vec3(0.0), vec3(1.0)), f), 1.0);
+            return;
+        }
+        if (f.x < split_x + 2.0) {
+            out_color = vec4(1.0);
+            return;
+        }
+    }
     vec3 e = texelFetch(linear_in, q, 0).rgb * pc.exposure;
     vec3 c = vec3(dot(pc.m0.xyz, e), dot(pc.m1.xyz, e), dot(pc.m2.xyz, e));
     if (band >= 1.0) {

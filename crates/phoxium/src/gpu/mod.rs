@@ -343,6 +343,12 @@ impl Renderer {
         self.pipeline.as_ref().and_then(Pipeline::notice)
     }
 
+    /// The raster rectangle's left and right edges in target pixels in the last frame (where the split view's divider
+    /// goes), `None` before the first.
+    pub fn raster_x(&self) -> Option<(f32, f32)> {
+        self.pipeline.as_ref().and_then(Pipeline::raster_x)
+    }
+
     /// Whether the last frame was evaluated as `fast` only because its source is big ([`crate::quality::for_source`]):
     /// the automatic drop then starts from `fast`, the tier already in force.
     pub fn big_source_forced(&self) -> bool {

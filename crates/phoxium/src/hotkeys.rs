@@ -250,11 +250,13 @@ pub enum Action {
     /// [`Action::ToggleBypass`] is unaffected). A registered hotkey reports presses only, so the release is polled
     /// (`output::key_down`).
     HoldBypass,
+    /// Split view on or off (`compare_split`): the source left of a divider, the CRT right of it.
+    ToggleCompare,
 }
 
 impl Action {
     /// Every action, in registration order (Quit first: it is the escape path).
-    pub const ALL: [Action; 10] = [
+    pub const ALL: [Action; 11] = [
         Action::Quit,
         Action::ToggleFullscreen,
         Action::ToggleMenu,
@@ -265,6 +267,7 @@ impl Action {
         Action::ToggleClickThrough,
         Action::Snapshot,
         Action::HoldBypass,
+        Action::ToggleCompare,
     ];
 
     /// The key of the action in `[global.hotkeys]` of `settings.toml`.
@@ -280,6 +283,7 @@ impl Action {
             Action::ToggleClickThrough => "toggle_click_through",
             Action::Snapshot => "snapshot",
             Action::HoldBypass => "hold_bypass",
+            Action::ToggleCompare => "toggle_compare",
         }
     }
 
@@ -300,6 +304,7 @@ impl Action {
             Action::ToggleClickThrough => "Ctrl+Alt+F6",
             Action::Snapshot => "Ctrl+Alt+F2",
             Action::HoldBypass => "Ctrl+Alt+Insert",
+            Action::ToggleCompare => "Ctrl+Alt+F5",
         }
     }
 
@@ -333,6 +338,7 @@ impl Action {
             Action::ToggleClickThrough => &["Ctrl+Alt+Shift+F6"],
             Action::Snapshot => &["Ctrl+Alt+Shift+F2"],
             Action::HoldBypass => &["Ctrl+Alt+Shift+Insert"],
+            Action::ToggleCompare => &["Ctrl+Alt+Shift+F5"],
         }
     }
 
@@ -349,6 +355,7 @@ impl Action {
             Action::ToggleClickThrough => "click-through",
             Action::Snapshot => "snapshot",
             Action::HoldBypass => "hold to bypass",
+            Action::ToggleCompare => "split view",
         }
     }
 
@@ -1563,26 +1570,26 @@ mod tests {
         let mut fake = Fake::default();
         let mut reg = started(&mut fake);
         assert_eq!(reg.menu_fallback, None, "the default menu key needs no safety chord");
-        let msg = rebind(&mut fake, &mut reg, Action::ToggleOverlay, chord("Ctrl+Alt+F5")).unwrap();
-        assert!(msg.contains("Overlay: Ctrl+Alt+F5"), "{msg}");
-        assert_eq!(reg.bound(Action::ToggleOverlay), Some(chord("Ctrl+Alt+F5")));
+        let msg = rebind(&mut fake, &mut reg, Action::ToggleOverlay, chord("Ctrl+Alt+Home")).unwrap();
+        assert!(msg.contains("Overlay: Ctrl+Alt+Home"), "{msg}");
+        assert_eq!(reg.bound(Action::ToggleOverlay), Some(chord("Ctrl+Alt+Home")));
         assert_eq!(
             fake.registered[&Action::ToggleOverlay.hotkey_id()],
-            chord("Ctrl+Alt+F5")
+            chord("Ctrl+Alt+Home")
         );
         assert!(
             !fake.registered.values().any(|c| *c == chord("Ctrl+Alt+F9")),
             "the old chord is released"
         );
         let text = reg.to_settings();
-        assert_eq!(text["toggle_overlay"], "Ctrl+Alt+F5");
+        assert_eq!(text["toggle_overlay"], "Ctrl+Alt+Home");
         assert_eq!(text["quit"], "Ctrl+Alt+End");
         // The written text reads back as the same bindings, without a warning.
         let (b, w) = Bindings::from_settings(&text);
         assert!(w.is_empty(), "{w:?}");
-        assert_eq!(b.get(Action::ToggleOverlay), Some(chord("Ctrl+Alt+F5")));
+        assert_eq!(b.get(Action::ToggleOverlay), Some(chord("Ctrl+Alt+Home")));
         // The same chord again: nothing to do.
-        let msg = rebind(&mut fake, &mut reg, Action::ToggleOverlay, chord("Ctrl+Alt+F5")).unwrap();
+        let msg = rebind(&mut fake, &mut reg, Action::ToggleOverlay, chord("Ctrl+Alt+Home")).unwrap();
         assert!(msg.contains("unchanged"), "{msg}");
     }
 
@@ -1591,10 +1598,10 @@ mod tests {
         let mut fake = Fake::default();
         let mut reg = started(&mut fake);
         fake.owned_elsewhere
-            .insert(chord("Ctrl+Alt+F5"), ERROR_HOTKEY_ALREADY_REGISTERED);
-        let e = rebind(&mut fake, &mut reg, Action::ToggleOverlay, chord("Ctrl+Alt+F5")).unwrap_err();
+            .insert(chord("Ctrl+Alt+Home"), ERROR_HOTKEY_ALREADY_REGISTERED);
+        let e = rebind(&mut fake, &mut reg, Action::ToggleOverlay, chord("Ctrl+Alt+Home")).unwrap_err();
         assert!(
-            e.contains("Ctrl+Alt+F5 cannot be used") && e.contains("1409") && e.contains("Ctrl+Alt+F9 is kept"),
+            e.contains("Ctrl+Alt+Home cannot be used") && e.contains("1409") && e.contains("Ctrl+Alt+F9 is kept"),
             "{e}"
         );
         assert_eq!(reg.bound(Action::ToggleOverlay), Some(chord("Ctrl+Alt+F9")));
@@ -1696,7 +1703,7 @@ mod tests {
         rebind(&mut fake, &mut reg, Action::ToggleMenu, chord("Ctrl+Alt+M")).unwrap();
         rebind(&mut fake, &mut reg, Action::NextPreset, chord("Ctrl+Alt+N")).unwrap();
         // Quit on the overlay's default and the overlay elsewhere: the reset sorts it out.
-        rebind(&mut fake, &mut reg, Action::ToggleOverlay, chord("Ctrl+Alt+F5")).unwrap();
+        rebind(&mut fake, &mut reg, Action::ToggleOverlay, chord("Ctrl+Alt+Home")).unwrap();
         rebind(&mut fake, &mut reg, Action::Quit, chord("Ctrl+Alt+F9")).unwrap();
         assert!(reg.menu_fallback.is_some());
         let problems = reset_all(&mut fake, &mut reg);

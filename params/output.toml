@@ -101,3 +101,32 @@ tag = "E"
 source = "QUESTIONS COL-4 and CAP-9: final dither of 1 LSB against dark-tone banding at 8 bits. ordered = 8x8 Bayer matrix (static); noise = interleaved gradient noise (Jimenez 2014, blue-noise-like spectrum) shifted every frame. Off by default so the identity tests stay exact; presets and the app turn it on."
 description = "Final dither of 1 LSB of the output format: off, ordered (static 8x8 Bayer) or noise (blue-noise-like, changes every frame). Only integer targets are dithered."
 group = "Output"
+
+# The split view (TODO "split or wipe comparison view"): not part of a tube's look, a way to look at it.
+
+[[param]]
+id = "compare_split"
+stage = "output"
+type = "bool"
+unit = "1"
+default = false
+tag = "E"
+source = "TODO item 'Split or wipe comparison view' (QUESTIONS UX-3, UX-4: split-screen A/B planned for the first version and never built); a view option like the A/B bypass, not a property of the tube, so a preset keeps it"
+description = "Split view: the part of the picture left of the divider shows the source as it is (no CRT chain: no beam, mask, glow or colour matrix, the picture placed and scaled the same way), the part right of it the CRT. A before and after in one frame."
+group = "Output"
+
+[[param]]
+id = "compare_position"
+stage = "output"
+type = "f32"
+unit = "1"
+default = 0.5
+min = 0.0
+max = 1.0
+hard_min = 0.0
+hard_max = 1.0
+hard_why = "a fraction of the picture width"
+tag = "E"
+source = "TODO item 'Split or wipe comparison view': the divider as a fraction of the picture width, from the left edge"
+description = "Where the divider of the split view is, as a fraction of the picture's width from its left edge (0 = all CRT, 1 = all source)."
+group = "Output"

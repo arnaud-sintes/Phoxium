@@ -86,6 +86,8 @@ pub enum Command {
     ToggleClickThrough,
     /// Save a snapshot of the output as a PNG (the renderer and the file system are the owner's).
     Snapshot,
+    /// Split view on or off (`compare_split`; the owner of the parameters applies it).
+    ToggleCompare,
 }
 
 /// The hold-to-bypass key went up: the chain comes back unless the toggle holds it off. `None` when the key was
@@ -131,6 +133,7 @@ pub fn dispatch(action: Action, controls: &mut Controls, ui: &mut dyn UiHook) ->
         Action::ToggleFullscreen => Some(Command::ToggleWindowMode),
         Action::ToggleClickThrough => Some(Command::ToggleClickThrough),
         Action::Snapshot => Some(Command::Snapshot),
+        Action::ToggleCompare => Some(Command::ToggleCompare),
     }
 }
 
@@ -330,7 +333,11 @@ mod tests {
         // Adding an action without a dispatch arm fails to compile; this checks the arms are the intended ones.
         let (mut c, mut ui) = (Controls::default(), NoUi);
         let commands: Vec<_> = Action::ALL.iter().map(|&a| dispatch(a, &mut c, &mut ui)).collect();
-        assert_eq!(commands.iter().filter(|c| c.is_some()).count(), 6, "{commands:?}");
+        assert_eq!(commands.iter().filter(|c| c.is_some()).count(), 7, "{commands:?}");
+        assert_eq!(
+            dispatch(Action::ToggleCompare, &mut c, &mut ui),
+            Some(Command::ToggleCompare)
+        );
         assert_eq!(dispatch(Action::Snapshot, &mut c, &mut ui), Some(Command::Snapshot));
         assert_eq!(
             dispatch(Action::ToggleClickThrough, &mut c, &mut ui),

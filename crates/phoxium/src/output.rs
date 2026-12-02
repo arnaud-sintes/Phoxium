@@ -317,6 +317,104 @@ fn menu_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<
     ui_input::consumes(msg).then_some(LRESULT(0))
 }
 
+// ---- The divider of the split view (`compare_split`): a drag of the mouse near it moves it. ----
+
+/// The split view is on and the divider can be grabbed (set every loop by [`set_split`]).
+static SPLIT_ON: AtomicBool = AtomicBool::new(false);
+/// The raster rectangle's left and right edges in client pixels, as the bits of two `f32`.
+static SPLIT_X0: AtomicU32 = AtomicU32::new(0);
+static SPLIT_X1: AtomicU32 = AtomicU32::new(0);
+/// The divider as a fraction of the raster's width (the bits of an `f32`).
+static SPLIT_POS: AtomicU32 = AtomicU32::new(0);
+/// The divider is being dragged (the mouse is captured).
+static SPLIT_DRAG: AtomicBool = AtomicBool::new(false);
+/// The position changed by a drag since [`take_split_position`].
+static SPLIT_MOVED: AtomicBool = AtomicBool::new(false);
+
+/// How near a click has to be to the divider to take it, in pixels.
+pub const SPLIT_GRAB_PX: f32 = 14.0;
+
+/// The divider as a fraction of the raster's width for a mouse at client column `x`, clamped to 0..1 (0.5 for an
+/// empty raster).
+pub fn split_fraction(x: f32, x0: f32, x1: f32) -> f32 {
+    if x1 > x0 && x.is_finite() {
+        ((x - x0) / (x1 - x0)).clamp(0.0, 1.0)
+    } else {
+        0.5
+    }
+}
+
+/// Whether a click at client column `x` takes the divider at fraction `pos` of the raster `x0..x1`.
+pub fn split_grab(x: f32, x0: f32, x1: f32, pos: f32) -> bool {
+    x1 > x0 && (x - (x0 + pos * (x1 - x0))).abs() <= SPLIT_GRAB_PX
+}
+
+/// Tells the window procedure whether the split view is on, where the raster is (client columns) and where the
+/// divider is. Call it every loop.
+pub fn set_split(on: bool, x0: f32, x1: f32, pos: f32) {
+    SPLIT_ON.store(on, Ordering::Relaxed);
+    SPLIT_X0.store(x0.to_bits(), Ordering::Relaxed);
+    SPLIT_X1.store(x1.to_bits(), Ordering::Relaxed);
+    if !SPLIT_DRAG.load(Ordering::Relaxed) {
+        SPLIT_POS.store(pos.to_bits(), Ordering::Relaxed);
+    }
+}
+
+/// The divider's new position when the mouse moved it since the last call.
+pub fn take_split_position() -> Option<f32> {
+    SPLIT_MOVED
+        .swap(false, Ordering::Relaxed)
+        .then(|| f32::from_bits(SPLIT_POS.load(Ordering::Relaxed)))
+}
+
+/// The client column of a mouse message (`LPARAM` low word, signed).
+fn mouse_x(lparam: LPARAM) -> f32 {
+    f32::from((lparam.0 & 0xFFFF) as u16 as i16)
+}
+
+/// The split divider's part of the window procedure (the menu is closed): a press near the divider takes it, a move
+/// with it taken moves it, the release lets go. `Some` when the message is answered here.
+fn split_wndproc(hwnd: HWND, msg: u32, lparam: LPARAM) -> Option<LRESULT> {
+    let (x0, x1) = (
+        f32::from_bits(SPLIT_X0.load(Ordering::Relaxed)),
+        f32::from_bits(SPLIT_X1.load(Ordering::Relaxed)),
+    );
+    // SAFETY: mouse capture of our own window, released on the button up or the capture change.
+    unsafe {
+        match msg {
+            WM_LBUTTONDOWN
+                if SPLIT_ON.load(Ordering::Relaxed)
+                    && split_grab(
+                        mouse_x(lparam),
+                        x0,
+                        x1,
+                        f32::from_bits(SPLIT_POS.load(Ordering::Relaxed)),
+                    ) =>
+            {
+                SPLIT_DRAG.store(true, Ordering::Relaxed);
+                SetCapture(hwnd);
+                SPLIT_POS.store(split_fraction(mouse_x(lparam), x0, x1).to_bits(), Ordering::Relaxed);
+                SPLIT_MOVED.store(true, Ordering::Relaxed);
+                Some(LRESULT(0))
+            }
+            WM_MOUSEMOVE if SPLIT_DRAG.load(Ordering::Relaxed) => {
+                SPLIT_POS.store(split_fraction(mouse_x(lparam), x0, x1).to_bits(), Ordering::Relaxed);
+                SPLIT_MOVED.store(true, Ordering::Relaxed);
+                Some(LRESULT(0))
+            }
+            WM_LBUTTONUP if SPLIT_DRAG.swap(false, Ordering::Relaxed) => {
+                let _ = ReleaseCapture();
+                Some(LRESULT(0))
+            }
+            WM_CAPTURECHANGED => {
+                SPLIT_DRAG.store(false, Ordering::Relaxed);
+                None
+            }
+            _ => None,
+        }
+    }
+}
+
 /// The effective non-activating state ([`sync_activation`]), read by the window procedure.
 static NO_ACTIVATE: AtomicBool = AtomicBool::new(false);
 /// The output window, 0 before it exists.
@@ -1096,6 +1194,9 @@ unsafe fn wndproc_body(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> 
     if let Some(r) = menu_wndproc(hwnd, msg, wparam, lparam) {
         return r;
     }
+    if let Some(r) = split_wndproc(hwnd, msg, lparam) {
+        return r;
+    }
     match msg {
         WM_MOUSEACTIVATE if NO_ACTIVATE.load(Ordering::Relaxed) => LRESULT(MA_NOACTIVATE as isize),
         WM_ACTIVATE => {
@@ -1281,13 +1382,34 @@ unsafe fn wndproc_body(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> 
 #[cfg(test)]
 mod tests {
     use super::{
-        base_ex_style, behaviour, default_work_area, drag_rect, effective_no_activate, hand_back_target, on_activate,
-        rebase_drag_on_dpi, self_drag_hit, should_idle, snap_rect, styled, Behaviour, OnActivate,
+        base_ex_style, behaviour, default_work_area, drag_rect, effective_no_activate, hand_back_target, mouse_x,
+        on_activate, rebase_drag_on_dpi, self_drag_hit, should_idle, snap_rect, split_fraction, split_grab, styled,
+        Behaviour, OnActivate, SPLIT_GRAB_PX,
     };
     use crate::modes::IRect;
+    use windows::Win32::Foundation::LPARAM;
     use windows::Win32::UI::WindowsAndMessaging::{
         WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     };
+
+    /// The split divider: the fraction follows the mouse inside the raster and is clamped outside it, an empty raster
+    /// gives the middle, and only a press within [`SPLIT_GRAB_PX`] of the divider takes it.
+    #[test]
+    fn the_split_divider_follows_and_is_grabbed_near_itself() {
+        assert_eq!(split_fraction(300.0, 100.0, 500.0), 0.5);
+        assert_eq!(split_fraction(50.0, 100.0, 500.0), 0.0);
+        assert_eq!(split_fraction(900.0, 100.0, 500.0), 1.0);
+        assert_eq!(split_fraction(300.0, 100.0, 100.0), 0.5, "an empty raster");
+        assert_eq!(split_fraction(f32::NAN, 100.0, 500.0), 0.5);
+        // The divider at 0.25 of 100..500 is at column 200.
+        assert!(split_grab(200.0, 100.0, 500.0, 0.25));
+        assert!(split_grab(200.0 + SPLIT_GRAB_PX, 100.0, 500.0, 0.25));
+        assert!(!split_grab(200.0 + SPLIT_GRAB_PX + 1.0, 100.0, 500.0, 0.25));
+        assert!(!split_grab(200.0, 100.0, 100.0, 0.25), "an empty raster");
+        // The low word of a mouse message is signed (a drag past the left edge).
+        assert_eq!(mouse_x(LPARAM(0xFFFB)), -5.0);
+        assert_eq!(mouse_x(LPARAM(0x0001_0140)), 320.0);
+    }
 
     /// A first start opens as large as a maximised window: the work area of the chosen monitor, else the source's,
     /// else the first.

@@ -576,6 +576,8 @@ struct Slot {
     decode_src: vk::ImageView,
     encode_set: vk::DescriptorSet,
     encode_bound: vk::ImageView,
+    /// The decoded source `encode` reads for the split view.
+    encode_raw_bound: vk::ImageView,
     /// Clip counters as the CPU reads them (`encode::CLIP_BYTES` bytes): a copy of `clip_dev` made at the end of
     /// the frame.
     clip_buf: HostBuffer,
@@ -654,6 +656,8 @@ pub struct Pipeline {
     notices: Notices,
     /// The last frame was evaluated as `fast` because its source is big ([`quality::for_source`]).
     big_source: bool,
+    /// The raster rectangle's left and right edges in target pixels (the split view's divider is dragged along it).
+    raster_x: Option<(f32, f32)>,
     /// Motion clarity (`scan`): the beam sweep in progress and what is held between its refreshes.
     sweep: SweepState,
     /// Set when a failed submission left a slot without a usable fence (R-28): every later frame fails with it.
@@ -825,6 +829,7 @@ impl Pipeline {
             limits: ctx.image_limits(),
             notices: Notices::default(),
             big_source: false,
+            raster_x: None,
             broken: None,
             #[cfg(test)]
             fail_staging_alloc: None,
@@ -893,7 +898,7 @@ impl Pipeline {
                 .descriptor_count(2 * n),
             vk::DescriptorPoolSize::default()
                 .ty(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-                .descriptor_count(n),
+                .descriptor_count(n + FRAMES_IN_FLIGHT as u32),
             vk::DescriptorPoolSize::default()
                 .ty(vk::DescriptorType::STORAGE_IMAGE)
                 .descriptor_count(n),
@@ -1059,6 +1064,11 @@ impl Pipeline {
             params,
         );
         let ratio = f64::from(placed.tube_size[0]) / f64::from(view.native.0.max(1));
+        let grown = placed.with_skirt_margin(params);
+        self.raster_x = Some((
+            grown.tube_rect_px[0] + grown.raster_margin[0] as f32,
+            grown.tube_rect_px[2] - grown.raster_margin[0] as f32,
+        ));
         let (eff, switched) = quality::for_source(params, drop, ratio);
         self.big_source = switched;
         self.notices.set(
@@ -1073,6 +1083,11 @@ impl Pipeline {
             }),
         );
         eff
+    }
+
+    /// The raster rectangle's left and right edges in target pixels in the last frame.
+    pub(super) fn raster_x(&self) -> Option<(f32, f32)> {
+        self.raster_x
     }
 
     /// Whether the last frame's source forced `fast` ([`Pipeline::frame_params`]).
@@ -1379,6 +1394,7 @@ impl Pipeline {
     fn invalidate_bindings(&mut self) {
         for s in &mut self.slots {
             s.encode_bound = vk::ImageView::null();
+            s.encode_raw_bound = vk::ImageView::null();
             for ls in &mut s.links {
                 ls.run_bound = [vk::ImageView::null(); 2];
                 ls.bypass_bound = [vk::ImageView::null(); 2];
@@ -1899,6 +1915,24 @@ impl Pipeline {
                 );
                 s.encode_bound = last;
             }
+            // The decoded source, for the split view (always bound: the shader declares it).
+            let raw = self.native.gpu.view;
+            let s = &mut self.slots[cur];
+            if s.encode_raw_bound != raw {
+                let info = [vk::DescriptorImageInfo::default()
+                    .sampler(self.sampler)
+                    .image_view(raw)
+                    .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+                ctx.device.update_descriptor_sets(
+                    &[vk::WriteDescriptorSet::default()
+                        .dst_set(s.encode_set)
+                        .dst_binding(encode::BINDING_RAW)
+                        .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+                        .image_info(&info)],
+                    &[],
+                );
+                s.encode_raw_bound = raw;
+            }
         }
         Ok(Planned {
             staged,
@@ -2200,6 +2234,11 @@ impl Pipeline {
             vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
             vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
         );
+        // The decoded source is sampled by `encode` (the split view): readable by the fragment stage, whether or
+        // not the view is on (the shader declares the binding).
+        if have_source {
+            self.native.use_for_shader_read(d, cb);
+        }
         // T-84: the output transform of the headroom mode, from the readout computed above.
         let xf = OutputTransform::new(params, &h);
         let s = &self.slots[cur];
