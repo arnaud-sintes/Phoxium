@@ -639,6 +639,17 @@ pub fn run() -> Res<()> {
         live.set_gamepad_script(script.clone());
         println!("gamepad: scripted");
     }
+    if let Some(id) = &args.compare {
+        if live.library().find(id).is_none() {
+            return Err(format!("--compare: no preset `{id}`").into());
+        }
+        live.set_compare_preset(Some(id.clone()));
+        params.compare_split = true;
+        params.compare_position = 0.0;
+        params.compare_position_b = 0.5;
+        renderer.set_params(params);
+        println!("split view: the look in force against {id}");
+    }
     // A23: the parameters a new source starts from: the preset in force with the global overrides, no profile.
     let base_params = |live: &live::Live| -> crate::params::Params {
         match live.current_preset().and_then(|id| live.library().find(id)) {
@@ -1626,7 +1637,9 @@ pub fn run() -> Res<()> {
             }
             // A29: a shared texture goes to the renderer as it is (moved: the renderer holds it from now on); the frame
             // whose shared texture the renderer already holds is not uploaded again; anything else is a CPU frame.
-            let upload = if !fresh || idle {
+            // The split view's second chain has no source picture yet and the source is a CPU frame: send the last one again.
+            let resend = renderer.compare_needs_source() && !renderer.source_is_shared();
+            let upload = if (!fresh && !resend) || idle {
                 None
             } else if let Some(s) = frame.shared.take() {
                 shared_seq = Some((frame.session, frame.seq));
@@ -1667,6 +1680,7 @@ pub fn run() -> Res<()> {
             ui_state.tearing = live.tearing();
             ui_state.low_latency = live.low_latency();
             ui_state.keep_awake = live.keep_awake();
+            ui_state.compare_preset = live.compare_preset().map(str::to_string);
             ui_state.gamepad = live.gamepad();
             ui_state.gamepad_chord =
                 crate::gamepad::chord_text(crate::gamepad::chord_or_default(live.gamepad_chord()).0);
@@ -1787,6 +1801,21 @@ pub fn run() -> Res<()> {
             }
             if let Some(on) = changes.tearing {
                 live.set_tearing(on);
+            }
+            // The split view's second preset: choosing one turns the view on with the divider in the middle (the look in
+            // force left of it, preset B right), clearing it takes the second divider away.
+            if let Some(choice) = changes.compare_preset {
+                if choice.is_some() {
+                    params.compare_split = true;
+                    if params.compare_position_b >= 1.0 {
+                        params.compare_position = 0.0;
+                        params.compare_position_b = 0.5;
+                    }
+                } else {
+                    params.compare_position_b = 1.0;
+                }
+                live.set_compare_preset(choice);
+                renderer.set_params(params);
             }
             if let Some(on) = changes.keep_awake {
                 live.set_keep_awake(on);
@@ -2139,6 +2168,8 @@ pub fn run() -> Res<()> {
                 // The capture timestamp of the frame this render carries (a repeat of a frame carries none: its
                 // latency was counted at its first present).
                 let carried_stamp = if fresh { frame.captured_at } else { 0 };
+                // The split view's second preset follows the look in force (machine settings, source group).
+                renderer.set_compare_b(live.compare_params(&params));
                 let status = match renderer.render_source(upload, view, out_size, Some(&mut ui)) {
                     Ok(s) => {
                         last_render_error = None;

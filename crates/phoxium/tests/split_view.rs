@@ -131,3 +131,118 @@ fn the_split_view_shows_the_source_left_and_the_crt_right() {
     drop(gpu);
     common::assert_no_validation_messages(&counter);
 }
+
+/// Preset against preset (`Headless::set_compare_b`, `compare_position_b`): right of the second divider the picture is
+/// the second preset's, bit for bit what it draws alone; between the dividers it is the look in force; left of the first
+/// the source; the dividers are two white columns; and with the second divider at the right edge there is no second
+/// preset at all.
+#[test]
+fn a_second_preset_fills_the_right_of_the_second_divider() {
+    let Some(mut gpu) = common::gpu_or_skip("a_second_preset_fills_the_right_of_the_second_divider") else {
+        return;
+    };
+    let bgra = generate(&Pattern::Ramp, NATIVE.0, NATIVE.1, 0);
+    let steady = |id: &str| {
+        let mut p = resolve_preset_in(id, None).expect("shipped preset").0.params();
+        p.phosphor_persistence = false;
+        p.output_dither = phoxium::params::OUTPUT_DITHER_OFF;
+        p
+    };
+    let a = steady("pvm-20m4u");
+    let b = steady("slot-tv-26in");
+    let render = |gpu: &mut phoxium::gpu::Headless, p: &Params| {
+        gpu.render(
+            Some(SourceFrame {
+                width: NATIVE.0,
+                height: NATIVE.1,
+                bgra: &bgra,
+            }),
+            View::full(NATIVE.0, NATIVE.1),
+            &Settings::default(),
+            p,
+            TARGET,
+            TargetFormat::Bgra8Unorm,
+        )
+        .expect("render")
+        .output
+    };
+    let alone_a = render(&mut gpu, &a);
+    let alone_b = render(&mut gpu, &b);
+    assert_ne!(alone_a, alone_b, "the two presets draw different pictures");
+    // The raster rectangle for the divider columns.
+    let fc = FrameConstants::placed(NATIVE, TARGET, false, &a).with_skirt_margin(&a);
+    let r = fc.tube_rect_px;
+    let (x0, x1) = (r[0] + fc.raster_margin[0] as f32, r[2] - fc.raster_margin[0] as f32);
+    let col = |pos: f32| (x0 + pos * (x1 - x0) + 0.5).floor() as u32;
+
+    gpu.set_compare_b(Some(b));
+    // A | B: the first divider at 0 (no source), the second at the middle.
+    let mut ab = a;
+    ab.compare_split = true;
+    ab.compare_position = 0.0;
+    ab.compare_position_b = 0.5;
+    let split_b = col(0.5);
+    let img = render(&mut gpu, &ab);
+    let (y0, y1) = (r[1] as u32, r[3] as u32);
+    let (mut left, mut right) = (0, 0);
+    for y in y0..y1 {
+        for x in (r[0] as u32)..(r[2] as u32) {
+            let got = img.pixel(x, y);
+            if x < split_b {
+                assert_eq!(got, alone_a.pixel(x, y), "A side at ({x}, {y})");
+                left += 1;
+            } else if x < split_b + 2 {
+                assert_eq!(&got[..3], &[1.0, 1.0, 1.0], "divider at ({x}, {y})");
+            } else {
+                assert_eq!(got, alone_b.pixel(x, y), "B side at ({x}, {y})");
+                right += 1;
+            }
+        }
+    }
+    assert!(left > 1000 && right > 1000, "checked {left} and {right} pixels");
+
+    // Source | A | B.
+    let mut three = a;
+    three.compare_split = true;
+    three.compare_position = 0.25;
+    three.compare_position_b = 0.6;
+    let (s1, s2) = (col(0.25), col(0.6));
+    let img = render(&mut gpu, &three);
+    let mid_y = (y0 + y1) / 2;
+    assert_eq!(&img.pixel(s1, mid_y)[..3], &[1.0, 1.0, 1.0], "first divider");
+    assert_eq!(&img.pixel(s2, mid_y)[..3], &[1.0, 1.0, 1.0], "second divider");
+    for x in (s1 + 2)..s2 {
+        assert_eq!(
+            img.pixel(x, mid_y),
+            alone_a.pixel(x, mid_y),
+            "A between the dividers at {x}"
+        );
+    }
+    for x in (s2 + 2)..(x1 as u32) {
+        assert_eq!(
+            img.pixel(x, mid_y),
+            alone_b.pixel(x, mid_y),
+            "B right of the second divider at {x}"
+        );
+    }
+    assert_ne!(
+        img.pixel(s1 - 3, mid_y),
+        alone_a.pixel(s1 - 3, mid_y),
+        "the source side differs from the CRT"
+    );
+
+    // The second divider at the right edge: no second preset, the look in force to the end.
+    let mut one = three;
+    one.compare_position_b = 1.0;
+    let img = render(&mut gpu, &one);
+    for x in (s1 + 2)..(x1 as u32) {
+        assert_eq!(
+            img.pixel(x, mid_y),
+            alone_a.pixel(x, mid_y),
+            "A to the right edge at {x}"
+        );
+    }
+    let counter = gpu.validation_counter();
+    drop(gpu);
+    common::assert_no_validation_messages(&counter);
+}

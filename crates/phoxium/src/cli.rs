@@ -94,6 +94,8 @@ Usage: phoxium [options]
                        0 = wait forever
   --exit-on-lost       exit when the captured window closes instead of waiting for it
   --exit-after <secs>  quit after some seconds (for automated tests)
+  --compare <preset>   start with the split view of the look in force against this preset (the picture right of
+                       the divider is drawn by it); drag the divider with the mouse, Ctrl+Alt+F5 turns it off
   --gamepad-script <steps>
                        replay a gamepad in place of the real one, for automated tests: steps like
                        500=L3+R3;900=;1500=RIGHT (milliseconds=buttons joined by +, nothing = released)
@@ -155,6 +157,8 @@ pub struct Args {
     pub exit_after: Option<f64>,
     /// `--gamepad-script <steps>`: a scripted pad in place of the real one (live checks, `gamepad::Script`).
     pub gamepad_script: Option<crate::gamepad::Script>,
+    /// `--compare <preset>`: start with the split view of the look in force against this preset (a shipped or user preset id).
+    pub compare: Option<String>,
     /// `--allow-multiple`: skip the one-instance guard (see [`crate::instance`]).
     pub allow_multiple: bool,
     /// `--reset-burnin`: the burn-in wear map starts as a new tube (T-43).
@@ -460,6 +464,7 @@ pub fn parse_from(args: impl IntoIterator<Item = String>) -> Res<Args> {
             "--exit-on-lost" => a.lost.exit_on_lost = true,
             "--allow-multiple" => a.allow_multiple = true,
             "--exit-after" => a.exit_after = Some(number("--exit-after", &value("--exit-after")?)?),
+            "--compare" => a.compare = Some(value("--compare")?),
             "--gamepad-script" => a.gamepad_script = Some(crate::gamepad::Script::parse(&value("--gamepad-script")?)?),
             "--log" => a.log = Some(value("--log")?),
             "--pattern" => a.pattern = Some(value("--pattern")?),
@@ -656,6 +661,18 @@ mod tests {
         );
         assert!(parse("--detect-bars").is_err());
         assert!(USAGE.contains("--detect-bars <png>"));
+    }
+
+    /// `--compare <preset>` names the second preset of the split view; a missing value is an error and the usage documents it.
+    #[test]
+    fn compare_flag_names_the_second_preset() {
+        assert_eq!(
+            parse("--compare slot-tv-26in").unwrap().compare.as_deref(),
+            Some("slot-tv-26in")
+        );
+        assert_eq!(parse("").unwrap().compare, None);
+        assert!(parse("--compare").is_err());
+        assert!(USAGE.contains("--compare <preset>"), "usage");
     }
 
     /// `--native WxH` declares the native size and implies the declared divisor mode (unless a mode is given); it

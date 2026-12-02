@@ -130,3 +130,19 @@ tag = "E"
 source = "TODO item 'Split or wipe comparison view': the divider as a fraction of the picture width, from the left edge"
 description = "Where the divider of the split view is, as a fraction of the picture's width from its left edge (0 = all CRT, 1 = all source)."
 group = "Output"
+
+[[param]]
+id = "compare_position_b"
+stage = "output"
+type = "f32"
+unit = "1"
+default = 1.0
+min = 0.0
+max = 1.0
+hard_min = 0.0
+hard_max = 1.0
+hard_why = "a fraction of the picture width"
+tag = "E"
+source = "TODO item 'Split view, the rest': the second divider, between the look in force and the second preset (preset B) of the split view"
+description = "Where the second divider of the split view is, as a fraction of the picture's width: the picture right of it shows the second preset (chosen in the menu, Presets), the CRT in force is between the two dividers, the source left of the first. 1 = no second preset."
+group = "Output"

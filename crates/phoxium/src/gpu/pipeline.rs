@@ -355,6 +355,15 @@ pub fn tube_rect_letterbox(native: (u32, u32), target: (u32, u32), integer: bool
     [x0, y0, x0 + w, y0 + h]
 }
 
+/// The split view's second preset ([`Pipeline::set_compose`]): the image another pipeline drew (same extent and format
+/// as the target, left in `COLOR_ATTACHMENT_OPTIMAL` by an earlier submission of the same queue), of which the columns
+/// from `from_x` on are copied over the frame's output between `encode` and the UI.
+#[derive(Clone, Copy)]
+pub(super) struct Compose {
+    pub image: vk::Image,
+    pub from_x: u32,
+}
+
 /// The colour target of one frame (a swapchain image or a headless image).
 pub(super) struct Target {
     pub image: vk::Image,
@@ -656,6 +665,8 @@ pub struct Pipeline {
     notices: Notices,
     /// The last frame was evaluated as `fast` because its source is big ([`quality::for_source`]).
     big_source: bool,
+    /// The second preset's picture to copy over the right part of the next frame's output (the split view, [`Compose`]).
+    compose: Option<Compose>,
     /// The raster rectangle's left and right edges in target pixels (the split view's divider is dragged along it).
     raster_x: Option<(f32, f32)>,
     /// Motion clarity (`scan`): the beam sweep in progress and what is held between its refreshes.
@@ -829,6 +840,7 @@ impl Pipeline {
             limits: ctx.image_limits(),
             notices: Notices::default(),
             big_source: false,
+            compose: None,
             raster_x: None,
             broken: None,
             #[cfg(test)]
@@ -1085,9 +1097,19 @@ impl Pipeline {
         eff
     }
 
+    /// Whether the pipeline has a source picture (a staged or imported frame, or one injected).
+    pub(super) fn has_source(&self) -> bool {
+        self.src_valid || self.ext_current.is_some() || self.slots.iter().any(|s| s.upload)
+    }
+
     /// The raster rectangle's left and right edges in target pixels in the last frame.
     pub(super) fn raster_x(&self) -> Option<(f32, f32)> {
         self.raster_x
+    }
+
+    /// The second preset's picture for the next recorded frame ([`Compose`]); consumed by that frame.
+    pub(super) fn set_compose(&mut self, compose: Option<Compose>) {
+        self.compose = compose;
     }
 
     /// Whether the last frame's source forced `fast` ([`Pipeline::frame_params`]).
@@ -2299,6 +2321,72 @@ impl Pipeline {
             &[vk::BufferCopy::default().size(encode::CLIP_BYTES as u64)],
         );
         self.timer.mark(d, cb, cur, self.timer.encode(), false);
+        // The split view's second preset: its picture (drawn by another pipeline into an image of this target's
+        // extent) over the columns right of the second divider, before the UI.
+        if let Some(c) = self.compose.take().filter(|c| c.from_x < target.extent.width) {
+            barrier(
+                d,
+                cb,
+                c.image,
+                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+                vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+                vk::PipelineStageFlags2::COPY,
+                vk::AccessFlags2::TRANSFER_READ,
+            );
+            barrier(
+                d,
+                cb,
+                target.image,
+                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+                vk::AccessFlags2::COLOR_ATTACHMENT_WRITE,
+                vk::PipelineStageFlags2::COPY,
+                vk::AccessFlags2::TRANSFER_WRITE,
+            );
+            let layers = vk::ImageSubresourceLayers::default()
+                .aspect_mask(vk::ImageAspectFlags::COLOR)
+                .layer_count(1);
+            let region = vk::ImageCopy::default()
+                .src_subresource(layers)
+                .dst_subresource(layers)
+                .src_offset(vk::Offset3D {
+                    x: c.from_x as i32,
+                    y: 0,
+                    z: 0,
+                })
+                .dst_offset(vk::Offset3D {
+                    x: c.from_x as i32,
+                    y: 0,
+                    z: 0,
+                })
+                .extent(vk::Extent3D {
+                    width: target.extent.width - c.from_x,
+                    height: target.extent.height,
+                    depth: 1,
+                });
+            d.cmd_copy_image(
+                cb,
+                c.image,
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                target.image,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                &[region],
+            );
+            barrier(
+                d,
+                cb,
+                target.image,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                vk::PipelineStageFlags2::COPY,
+                vk::AccessFlags2::TRANSFER_WRITE,
+                vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT,
+                vk::AccessFlags2::COLOR_ATTACHMENT_WRITE | vk::AccessFlags2::COLOR_ATTACHMENT_READ,
+            );
+        }
         // T-52a: the settings menu and the overlay, in display space over what `encode` wrote. Nothing is
         // recorded when the UI has nothing to draw (bit-exact output, empty `ui` segment).
         if let Some(ui) = ui.filter(|u| u.wants_frame() && u.format() == target.format) {

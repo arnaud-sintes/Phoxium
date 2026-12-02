@@ -51,6 +51,8 @@ pub struct Live {
     orphan: (String, std::collections::BTreeMap<String, toml::Value>),
     /// The gamepad (`[global.gamepad]`): read every loop iteration, its chord actions run as the hotkeys do.
     pad: crate::gamepad::Input,
+    /// The split view's second preset (preset B), by id; session only, never written ([`Live::set_compare_preset`]).
+    compare_preset: Option<String>,
 }
 
 /// How long the settings wait after the last menu change before they are written (a drag writes once).
@@ -90,12 +92,38 @@ impl Live {
             look_owner: None,
             orphan: Default::default(),
             pad: crate::gamepad::Input::new(None),
+            compare_preset: None,
         }
     }
 
     /// Replaces the gamepad by a scripted one (`--gamepad-script`, live checks): the real pad is not read.
     pub fn set_gamepad_script(&mut self, script: crate::gamepad::Script) {
         self.pad = crate::gamepad::Input::new(Some(script));
+    }
+
+    /// The second preset of the split view (preset B), if one is chosen.
+    pub fn compare_preset(&self) -> Option<&str> {
+        self.compare_preset.as_deref()
+    }
+
+    /// Chooses (or clears) the split view's second preset. Session only: it is not written to the settings.
+    pub fn set_compare_preset(&mut self, id: Option<String>) {
+        self.compare_preset = id;
+    }
+
+    /// The parameters preset B is drawn with: the preset with the machine and view settings of the look in force
+    /// (`quality::keep`) and its `source` group (the window's placement is the same on both sides), `None` when no
+    /// preset is chosen or the preset is gone from the library.
+    pub fn compare_params(&self, look: &Params) -> Option<Params> {
+        let preset = self.library.find(self.compare_preset.as_deref()?)?;
+        let mut p = preset.params();
+        crate::quality::keep(&mut p, look);
+        for m in crate::params::PARAMS_META.iter().filter(|m| m.stage == "source") {
+            if let Some(v) = look.get(m.id) {
+                p.set(m.id, v);
+            }
+        }
+        Some(p)
     }
 
     /// Whether the gamepad is read (`[global.gamepad] enabled`).
@@ -178,11 +206,12 @@ impl Live {
         // comes back here), and the cursor shows while the view is on so that the divider can be found and grabbed.
         let split_on = params.compare_split && params.source_rotation == crate::params::SOURCE_ROTATION_OFF;
         match renderer.raster_x().filter(|_| split_on) {
-            Some((x0, x1)) => output::set_split(true, x0, x1, params.compare_position),
-            None => output::set_split(false, 0.0, 0.0, 0.0),
+            Some((x0, x1)) => output::set_split(true, x0, x1, params.compare_position, params.compare_position_b),
+            None => output::set_split(false, 0.0, 0.0, 0.0, 1.0),
         }
-        if let Some(p) = output::take_split_position() {
-            params.compare_position = p;
+        if let Some((p1, p2)) = output::take_split_position() {
+            params.compare_position = p1;
+            params.compare_position_b = p2;
             renderer.set_params(*params);
         }
         output::set_cursor_hidden(!(ui.wants_input() || split_on));

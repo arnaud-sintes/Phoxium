@@ -145,6 +145,9 @@ impl Rig {
         if out.gpu_adapter.is_some() {
             self.out.gpu_adapter = out.gpu_adapter;
         }
+        if out.compare_preset.is_some() {
+            self.out.compare_preset = out.compare_preset;
+        }
         if out.capture_path.is_some() {
             self.out.capture_path = out.capture_path;
         }
@@ -371,7 +374,12 @@ fn menu_draws_inside_its_window_only() {
 #[test]
 fn slider_combo_and_text_input_through_win32_messages() {
     let _g = lock();
-    let Some(mut rig) = Rig::new("slider_combo_and_text_input_through_win32_messages", 800, 720) else {
+    let Some(mut rig) = Rig::with_config(
+        "slider_combo_and_text_input_through_win32_messages",
+        800,
+        800,
+        menu_config(),
+    ) else {
         return;
     };
     rig.ui.request_toggle();
@@ -440,7 +448,12 @@ fn slider_combo_and_text_input_through_win32_messages() {
 #[test]
 fn a_typed_value_beyond_the_slider_range_is_clamped() {
     let _g = lock();
-    let Some(mut rig) = Rig::new("a_typed_value_beyond_the_slider_range_is_clamped", 800, 720) else {
+    let Some(mut rig) = Rig::with_config(
+        "a_typed_value_beyond_the_slider_range_is_clamped",
+        800,
+        800,
+        menu_config(),
+    ) else {
         return;
     };
     rig.open_menu();
@@ -754,6 +767,7 @@ fn preview_state() -> UiState {
         frame_cap: 0,
         tearing: false,
         keep_awake: false,
+        compare_preset: None,
         gamepad: true,
         gamepad_chord: "L3+R3".to_string(),
         low_latency: false,
@@ -854,10 +868,22 @@ fn temp_dir(name: &str) -> std::path::PathBuf {
 }
 
 /// A tall menu (every panel fits without scrolling) on a 1280 x 1080 output.
+/// The headless configuration with a menu taller than the default (560): the Compare with row of the Preset section
+/// pushed the rows these tests click near the footer of the default one under it.
+fn menu_config() -> UiConfig {
+    UiConfig {
+        layout: phoxium::settings::UiState {
+            menu_h: 700.0,
+            ..phoxium::settings::UiState::default()
+        },
+        ..UiConfig::headless()
+    }
+}
+
 fn tall_config() -> UiConfig {
     UiConfig {
         layout: phoxium::settings::UiState {
-            menu_h: 1060.0,
+            menu_h: 1120.0,
             menu_w: 520.0,
             menu_y: 4.0,
             ..phoxium::settings::UiState::default()
@@ -869,7 +895,12 @@ fn tall_config() -> UiConfig {
 #[test]
 fn a_slider_changes_its_parameter_and_the_rendered_frame() {
     let _g = lock();
-    let Some(mut rig) = Rig::new("a_slider_changes_its_parameter_and_the_rendered_frame", 800, 720) else {
+    let Some(mut rig) = Rig::with_config(
+        "a_slider_changes_its_parameter_and_the_rendered_frame",
+        800,
+        800,
+        menu_config(),
+    ) else {
         return;
     };
     // The rendered frame must follow the menu through the whole physical chain.
@@ -941,7 +972,7 @@ fn search_and_the_advanced_toggle_choose_the_rows() {
     let Some(mut rig) = Rig::with_config(
         "search_and_the_advanced_toggle_choose_the_rows",
         1280,
-        1080,
+        1140,
         tall_config(),
     ) else {
         return;
@@ -984,7 +1015,7 @@ fn search_and_the_advanced_toggle_choose_the_rows() {
 #[test]
 fn the_decay_scale_takes_a_typed_value() {
     let _g = lock();
-    let Some(mut rig) = Rig::with_config("the_decay_scale_takes_a_typed_value", 1280, 1080, tall_config()) else {
+    let Some(mut rig) = Rig::with_config("the_decay_scale_takes_a_typed_value", 1280, 1140, tall_config()) else {
         return;
     };
     rig.state.params = Params::default();
@@ -1063,7 +1094,7 @@ fn the_colour_target_variant_name_shows_under_its_row() {
 #[test]
 fn every_panel_draws_every_parameter_once() {
     let _g = lock();
-    let Some(mut rig) = Rig::with_config("every_panel_draws_every_parameter_once", 1280, 1080, tall_config()) else {
+    let Some(mut rig) = Rig::with_config("every_panel_draws_every_parameter_once", 1280, 1140, tall_config()) else {
         return;
     };
     rig.state.params = Params::default();
@@ -1345,7 +1376,7 @@ fn the_adapter_combo_returns_the_setting_for_the_next_start() {
     let Some(mut rig) = Rig::with_config(
         "the_adapter_combo_returns_the_setting_for_the_next_start",
         1280,
-        1080,
+        1140,
         system_config(),
     ) else {
         return;
@@ -1577,5 +1608,30 @@ fn a_gamepad_navigates_the_menu() {
         (mode + 1) % modes,
         "the pad's Down and A did not select the next mode"
     );
+    rig.finish();
+}
+
+/// The split view's second preset is chosen in the preset section ("Compare with"): the combo lists None and the
+/// presets in the list's order, a choice comes back as the preset id (or `None` for none), and the closed combo shows the
+/// name of the one in force.
+#[test]
+fn the_second_preset_of_the_split_view_is_chosen_in_the_preset_section() {
+    let _g = lock();
+    let Some(mut rig) = Rig::new("the_second_preset_of_the_split_view_is_chosen", 800, 900) else {
+        return;
+    };
+    rig.open_menu();
+    let ids: Vec<String> = rig.ui.library().list().iter().map(|p| p.id.clone()).collect();
+    rig.click_item("compare:preset");
+    rig.item("compare:none");
+    // The third entry of the list.
+    rig.click_item("compare:2");
+    assert_eq!(rig.out.compare_preset, Some(Some(ids[2].clone())));
+    // The app hands the choice back as state: the closed combo shows its name, and None clears it.
+    rig.state.compare_preset = Some(ids[2].clone());
+    rig.frame(&[]);
+    rig.click_item("compare:preset");
+    rig.click_item("compare:none");
+    assert_eq!(rig.out.compare_preset, Some(None));
     rig.finish();
 }

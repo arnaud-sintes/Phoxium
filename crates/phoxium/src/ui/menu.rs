@@ -355,6 +355,8 @@ pub struct MenuResult {
     pub low_latency: Option<bool>,
     /// Keep-awake switched (Display and pacing section).
     pub keep_awake: Option<bool>,
+    /// The second preset of the split view chosen in the preset section (`Some(None)`: none).
+    pub compare_preset: Option<Option<String>>,
     /// Gamepad control switched in the Display and pacing section.
     pub gamepad: Option<bool>,
     /// Max capture rate switched (Display and pacing section).
@@ -836,6 +838,45 @@ fn preset_section(ui: &Frame, m: &mut MenuModel<'_>, r: &mut MenuResult, referen
         theme::tooltip(
             ui,
             "Changed since the preset was applied (the dot). Revert restores the preset.",
+        );
+    }
+
+    // The split view's second preset (preset B): the picture right of the second divider.
+    ui.spacing();
+    let b_preview = m
+        .state
+        .compare_preset
+        .as_deref()
+        .and_then(|id| m.library.find(id))
+        .map_or("None".to_string(), |p| p.name.clone());
+    let width = theme::row_label(ui, "Compare with");
+    ui.set_next_item_width(width);
+    if let Some(_combo) = ui.begin_combo_with_flags("##compare_preset", &b_preview, preset_combo_options()) {
+        if ui
+            .selectable_config("None##compare_none")
+            .selected(m.state.compare_preset.is_none())
+            .build()
+        {
+            r.compare_preset = Some(None);
+        }
+        record(ui, r, "compare:none");
+        for (i, choice) in list.iter().enumerate() {
+            let selected = m.state.compare_preset.as_deref() == Some(choice.id.as_str());
+            if ui
+                .selectable_config(format!("{}##compare{i}", choice.label()))
+                .selected(selected)
+                .build()
+            {
+                r.compare_preset = Some(Some(choice.id.clone()));
+            }
+            record(ui, r, &format!("compare:{i}"));
+        }
+    }
+    record(ui, r, "compare:preset");
+    if ui.is_item_hovered() {
+        theme::tooltip(
+            ui,
+            "Split view with a second preset: the picture right of the second divider is drawn by this preset (a second chain, so it costs a second frame), the look in force is between the two dividers and the source can be left of the first (Output panel: Split view and the divider positions; drag a divider with the mouse). Not saved: every session starts without it.",
         );
     }
 

@@ -155,6 +155,7 @@ pub unsafe fn wait_fences(d: &ash::Device, fences: &[vk::Fence], during: &'stati
     }
 }
 
+mod compare;
 mod context;
 mod external;
 mod headless;
@@ -248,6 +249,11 @@ pub struct Renderer {
     snapshot_size: (u32, u32),
     /// The finished snapshot, until [`Renderer::take_snapshot`].
     snapshot_done: Option<SnapshotImage>,
+    /// The split view's second preset ([`Renderer::set_compare_b`]), its second chain (made when a frame needs it) and the
+    /// shared source slots that chain holds.
+    compare_params: Option<Params>,
+    compare_b: Option<compare::CompareB>,
+    shared_b: InFlight<SharedFrame, FRAMES_IN_FLIGHT>,
     /// Destroyed last: `Drop for Renderer` releases every child object above first, then the
     /// field drop of `ctx` destroys the device and the instance.
     ctx: Context,
@@ -287,6 +293,9 @@ impl Renderer {
                 snapshot_buffer: headless::HostBuffer::default(),
                 snapshot_size: (0, 0),
                 snapshot_done: None,
+                compare_params: None,
+                compare_b: None,
+                shared_b: InFlight::default(),
                 ctx,
             };
             for s in &mut r.image_available {
@@ -309,6 +318,38 @@ impl Renderer {
     /// Replaces the tube parameters used from the next frame on (the startup preset and settings overrides).
     pub fn set_params(&mut self, params: Params) {
         self.params = params;
+    }
+
+    /// The split view's second preset (preset B): the parameters it is drawn with from the next frame on, `None` for no
+    /// second preset. It is drawn only in frames whose main parameters ask for it (`compare_split` on and
+    /// `compare_position_b` below 1) and when the swapchain can be a copy target; its own `compare_*` are ignored.
+    pub fn set_compare_b(&mut self, params: Option<Params>) {
+        let params = params.map(|p| Params {
+            compare_split: false,
+            ..p
+        });
+        if params.is_none() && self.compare_params.is_some() {
+            // The second chain's images and history go with it (nothing may still be using them).
+            if let Some(mut b) = self.compare_b.take() {
+                // SAFETY: the device is idled first; the objects are not used again.
+                unsafe {
+                    let _ = self.ctx.device.device_wait_idle();
+                    b.destroy(&self.ctx);
+                }
+                self.shared_b.drain();
+            }
+        }
+        self.compare_params = params;
+    }
+
+    /// Whether the second preset's chain has no source picture yet while a CPU frame is the source: the caller sends
+    /// its last frame again (a shared source is handed over by the renderer itself).
+    pub fn compare_needs_source(&self) -> bool {
+        self.compare_params.is_some()
+            && self.params.compare_split
+            && self.params.compare_position_b < 1.0
+            && self.shared.current().is_none()
+            && self.compare_b.as_ref().is_none_or(|b| !b.pipeline.has_source())
     }
 
     /// The automatic quality drop in force (T-48, OUT-6): the frames are rendered `drop` tiers below the selected
@@ -436,12 +477,17 @@ impl Renderer {
             // The frame this slot submitted last is done: the shared slot it read, if any, may go back.
             self.shared.frame_done(pipeline.slot());
             self.clip = pipeline.clip_counts();
+            // What the second chain (preset B) is given of this frame's source, besides the main chain.
+            let mut b_cpu: Option<(u32, u32, &[u8])> = None;
+            let mut b_shared: Option<SharedFrame> = None;
             match frame {
                 Some(Upload::Cpu(w, h, data)) => {
+                    b_cpu = Some((w, h, data));
                     pipeline.stage_source(&self.ctx, w, h, data)?;
                     self.shared.clear_current();
                 }
                 Some(Upload::Shared(f)) => {
+                    b_shared = Some(f.clone());
                     stage_shared(&self.ctx, pipeline, &mut self.shared, f, &mut self.external_failure)?
                 }
                 None => {}
@@ -467,6 +513,55 @@ impl Renderer {
                 self.presenter.extent(),
                 self.presenter.format(),
             )?;
+
+            // The split view's second preset: its frame, drawn by a second chain in a submission of its own, which the
+            // main frame (recorded and submitted next) copies over the columns right of the second divider.
+            if let (Some(pb), true) = (self.compare_params, self.presenter.can_compose()) {
+                let extent = self.presenter.extent();
+                if let Some(from_x) = compare::from_x(view, &self.settings, &params, extent) {
+                    let slot_a = pipeline.slot();
+                    if self.compare_b.is_none() {
+                        self.compare_b = Some(compare::CompareB::new(&self.ctx)?);
+                    }
+                    let b = self.compare_b.as_mut().expect("made above");
+                    b.pipeline.wait_slot(&self.ctx)?;
+                    self.shared_b.frame_done(b.pipeline.slot());
+                    if let Some((w, h, data)) = b_cpu {
+                        b.pipeline.stage_source(&self.ctx, w, h, data)?;
+                        self.shared_b.clear_current();
+                    } else if let Some(f) = b_shared {
+                        stage_shared(
+                            &self.ctx,
+                            &mut b.pipeline,
+                            &mut self.shared_b,
+                            f,
+                            &mut self.external_failure,
+                        )?;
+                    } else if !b.pipeline.has_source() {
+                        // The second chain has seen no frame yet (the view was just switched on): the main one's.
+                        if let Some(f) = self.shared.current().cloned() {
+                            stage_shared(
+                                &self.ctx,
+                                &mut b.pipeline,
+                                &mut self.shared_b,
+                                f,
+                                &mut self.external_failure,
+                            )?;
+                        }
+                    }
+                    let bp = b
+                        .pipeline
+                        .frame_params(&pb, self.quality_drop, view, &self.settings, extent);
+                    b.pipeline
+                        .prepare(&self.ctx, view, &self.settings, &bp, extent, self.presenter.format())?;
+                    let target = b.target(&self.ctx, slot_a, extent, self.presenter.format())?;
+                    b.pipeline.record(&self.ctx, view, &self.settings, &bp, &target)?;
+                    let slot_b = b.pipeline.slot();
+                    b.pipeline.submit(&self.ctx, &[], &[], &[])?;
+                    self.shared_b.submitted(slot_b, b.pipeline.submitted_external());
+                    pipeline.set_compose(Some(b.compose(slot_a, from_x)));
+                }
+            }
 
             let slot = pipeline.slot();
             let acquired = self.image_available[slot];
@@ -950,6 +1045,9 @@ impl Drop for Renderer {
         // instance go last with the field drop of `ctx`.
         unsafe {
             let _ = self.ctx.device.device_wait_idle();
+            if let Some(mut b) = self.compare_b.take() {
+                b.destroy(&self.ctx);
+            }
             if let Some(mut p) = self.pipeline.take() {
                 p.destroy(&self.ctx);
             }

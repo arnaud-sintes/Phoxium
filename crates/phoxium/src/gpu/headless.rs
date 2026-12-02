@@ -83,6 +83,9 @@ impl Rendered {
 /// Offscreen renderer on a surface-less [`Context`].
 pub struct Headless {
     pipeline: Pipeline,
+    /// The split view's second preset: its parameters (`Headless::set_compare_b`) and the second chain, made when a frame needs it.
+    compare_params: Option<Params>,
+    compare_b: Option<super::compare::CompareB>,
     /// Which images are read back with the target ([`Headless::set_read_stages`]).
     read_stages: StageReadback,
     /// Zero-copy (A29): the shared slots held (the source, and those read by frames in flight), as the window
@@ -107,6 +110,8 @@ impl Headless {
         let pipeline = unsafe { Pipeline::new(&ctx)? };
         Ok(Self {
             pipeline,
+            compare_params: None,
+            compare_b: None,
             read_stages: StageReadback::All,
             shared: Default::default(),
             ctx,
@@ -368,6 +373,18 @@ impl Headless {
                 self.pipeline.stage_source(ctx, f.width, f.height, f.bgra)?;
                 self.shared.clear_current();
             }
+            Self::record_compare(
+                ctx,
+                &mut self.pipeline,
+                &mut self.compare_b,
+                self.compare_params,
+                frame.as_ref(),
+                *view,
+                settings,
+                params,
+                extent,
+                format,
+            )?;
             self.pipeline.record(ctx, *view, settings, params, &t)?;
             self.pipeline.submit(ctx, &[], &[], &[])?;
         }
@@ -379,6 +396,18 @@ impl Headless {
             self.pipeline.stage_source(ctx, f.width, f.height, f.bgra)?;
             self.shared.clear_current();
         }
+        Self::record_compare(
+            ctx,
+            &mut self.pipeline,
+            &mut self.compare_b,
+            self.compare_params,
+            frame.as_ref(),
+            *view,
+            settings,
+            params,
+            extent,
+            format,
+        )?;
         let cb = self.pipeline.record_ui(ctx, *view, settings, params, &t, ui)?;
         self.read_back_or_abandon(s, cb, &t, format)
     }
@@ -740,6 +769,8 @@ impl Headless {
         let pipeline = unsafe { Pipeline::with_chain(&ctx, chain)? };
         Ok(Self {
             pipeline,
+            compare_params: None,
+            compare_b: None,
             read_stages: StageReadback::All,
             shared: Default::default(),
             ctx,
@@ -816,12 +847,63 @@ impl Drop for Headless {
         // instance go last with the field drop of `ctx`.
         unsafe {
             let _ = self.ctx.device.device_wait_idle();
+            if let Some(mut b) = self.compare_b.take() {
+                b.destroy(&self.ctx);
+            }
             self.pipeline.destroy(&self.ctx);
         }
     }
 }
 
 impl Headless {
+    /// The split view's second preset (preset B): the parameters it is drawn with from the next frame on, `None` for no
+    /// second preset. It is drawn only in frames whose main parameters ask for it (`compare_split` on and
+    /// `compare_position_b` below 1, `compare::from_x`); its own `compare_*` are ignored. The main frame copies it over
+    /// the columns right of the second divider.
+    pub fn set_compare_b(&mut self, params: Option<Params>) {
+        self.compare_params = params.map(|p| Params {
+            compare_split: false,
+            ..p
+        });
+    }
+
+    /// Draws the second preset's frame into its image and submits it, and tells the main pipeline to copy it over the
+    /// frame it records next (when this frame needs it). The second chain gets the same source frame.
+    ///
+    /// # Safety
+    /// The main pipeline waited for its slot; the caller records and submits the main frame next.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn record_compare(
+        ctx: &Context,
+        pipeline: &mut Pipeline,
+        compare_b: &mut Option<super::compare::CompareB>,
+        compare_params: Option<Params>,
+        frame: Option<&SourceFrame<'_>>,
+        view: View,
+        settings: &Settings,
+        params: &Params,
+        extent: vk::Extent2D,
+        format: TargetFormat,
+    ) -> Res<()> {
+        let (Some(pb), Some(from_x)) = (compare_params, super::compare::from_x(view, settings, params, extent)) else {
+            return Ok(());
+        };
+        if compare_b.is_none() {
+            *compare_b = Some(super::compare::CompareB::new(ctx)?);
+        }
+        let slot = pipeline.slot();
+        let b = compare_b.as_mut().expect("made above");
+        b.pipeline.wait_slot(ctx)?;
+        if let Some(f) = frame {
+            b.pipeline.stage_source(ctx, f.width, f.height, f.bgra)?;
+        }
+        let t = b.target(ctx, slot, extent, format.vk())?;
+        b.pipeline.record(ctx, view, settings, &pb, &t)?;
+        b.pipeline.submit(ctx, &[], &[], &[])?;
+        pipeline.set_compose(Some(b.compose(slot, from_x)));
+        Ok(())
+    }
+
     /// Creates a new target image of `extent` and `format` in `s` and returns it.
     ///
     /// # Safety
@@ -831,7 +913,9 @@ impl Headless {
             &self.ctx,
             extent,
             format.vk(),
-            vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC,
+            vk::ImageUsageFlags::COLOR_ATTACHMENT
+                | vk::ImageUsageFlags::TRANSFER_SRC
+                | vk::ImageUsageFlags::TRANSFER_DST,
         )?;
         let t = Target {
             image: image.image,

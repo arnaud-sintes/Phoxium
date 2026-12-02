@@ -62,6 +62,8 @@ pub struct Presenter {
     acquires: u64,
     /// The swapchain images can be copied from (`TRANSFER_SRC` was offered): a snapshot of the output is possible.
     can_copy: bool,
+    /// The swapchain images can be copy targets (the split view's second preset is copied over the output).
+    can_compose: bool,
     /// Asked for: present without waiting for the vertical blank when the surface offers it ([`choose_present_mode`]).
     tearing: bool,
     /// The present mode the swapchain was made with.
@@ -148,6 +150,7 @@ impl Presenter {
             tearing: false,
             present_mode: vk::PresentModeKHR::FIFO,
             can_copy: false,
+            can_compose: false,
             retired: Vec::new(),
         };
         let result = (|| -> Res<()> {
@@ -231,6 +234,11 @@ impl Presenter {
         self.can_copy
     }
 
+    /// Whether the swapchain images can be copy targets (the split view's second preset is copied over the output).
+    pub fn can_compose(&self) -> bool {
+        self.can_compose
+    }
+
     /// The present mode the swapchain was made with.
     pub fn present_mode(&self) -> vk::PresentModeKHR {
         self.present_mode
@@ -290,11 +298,15 @@ impl Presenter {
             .unwrap_or_default();
         let present_mode = choose_present_mode(&modes, self.tearing);
         let can_copy = caps.supported_usage_flags.contains(vk::ImageUsageFlags::TRANSFER_SRC);
-        let usage = if can_copy {
+        let can_compose = caps.supported_usage_flags.contains(vk::ImageUsageFlags::TRANSFER_DST);
+        let mut usage = if can_copy {
             vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC
         } else {
             vk::ImageUsageFlags::COLOR_ATTACHMENT
         };
+        if can_compose {
+            usage |= vk::ImageUsageFlags::TRANSFER_DST;
+        }
         let mut count = caps.min_image_count + 1;
         if caps.max_image_count > 0 {
             count = count.min(caps.max_image_count);
@@ -326,6 +338,7 @@ impl Presenter {
         self.swapchain = new;
         self.present_mode = present_mode;
         self.can_copy = can_copy;
+        self.can_compose = can_compose;
         self.format = format;
         self.extent = extent;
         self.ten_bit_offered = formats.iter().any(|f| {

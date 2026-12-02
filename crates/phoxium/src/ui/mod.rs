@@ -110,6 +110,8 @@ pub struct UiState {
     pub low_latency: bool,
     /// `[global.output] keep_awake`: the PC is kept awake while the output runs.
     pub keep_awake: bool,
+    /// The second preset of the split view (preset B), by id; session only.
+    pub compare_preset: Option<String>,
     /// `[global.gamepad] enabled` and the chord in force (`gamepad::chord_text`): the Display and pacing section.
     pub gamepad: bool,
     pub gamepad_chord: String,
@@ -324,6 +326,8 @@ pub struct UiOutput {
     pub low_latency: Option<bool>,
     /// Keep-awake switched in the Display and pacing section.
     pub keep_awake: Option<bool>,
+    /// The second preset of the split view chosen in the menu (`Some(None)`: none).
+    pub compare_preset: Option<Option<String>>,
     /// Gamepad control switched in the Display and pacing section.
     pub gamepad: Option<bool>,
     /// Max capture rate switched in the Display and pacing section.
@@ -1533,6 +1537,10 @@ impl UiPass for Ui {
             if r.frame_cap.is_some() {
                 self.out.frame_cap = r.frame_cap;
                 self.state.frame_cap = r.frame_cap.unwrap_or(0);
+            }
+            if let Some(choice) = r.compare_preset.clone() {
+                self.state.compare_preset = choice.clone();
+                self.out.compare_preset = Some(choice);
             }
             if let Some(on) = r.gamepad {
                 self.out.gamepad = Some(on);

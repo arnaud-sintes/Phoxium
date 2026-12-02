@@ -114,14 +114,18 @@ void main() {
         q = ivec2(d.y, frame.tube_size.y - 1 - d.x);
     }
     q = clamp(q, ivec2(0), frame.tube_size - 1);
-    // Split view (`compare_split`): left of the divider the source as it is, right of it the CRT. The source is the
-    // decoded picture placed in the raster rectangle (the tube image without the skirt margin) by nearest sampling,
-    // as its drive codes (decode keeps the source codes with the identity transfer: the codes the source would show
-    // on this display), no beam, mask, glow, exposure or colour matrix; outside the raster the surround
-    // colour. The divider is two pixels of panel white. Not on a turned tube (TATE).
+    // Split view (`compare_split`): left of the first divider the source as it is, then the CRT in force up to the
+    // second divider (and right of it the second preset, which `Pipeline::compose` copies over this image after `encode`:
+    // preset B is drawn by a second pipeline, `compare_position_b` below 1). The source is the decoded picture placed
+    // in the raster rectangle (the tube image without the skirt margin) by nearest sampling, as its drive codes
+    // (decode keeps the source codes with the identity transfer: the codes the source would show on this display),
+    // no beam, mask, glow, exposure or colour matrix; outside the raster the surround colour. A divider is two pixels
+    // of panel white (none at the left edge, none at the right one). Not on a turned tube (TATE).
     if (params.compare_split && params.source_rotation == SOURCE_ROTATION_OFF) {
         vec4 raster_rect = vec4(r.xy + vec2(frame.raster_margin), r.zw - vec2(frame.raster_margin));
-        float split_x = floor(raster_rect.x + params.compare_position * (raster_rect.z - raster_rect.x) + 0.5);
+        float raster_w = raster_rect.z - raster_rect.x;
+        float split_x = floor(raster_rect.x + params.compare_position * raster_w + 0.5);
+        float split_b = floor(raster_rect.x + max(params.compare_position_b, params.compare_position) * raster_w + 0.5);
         if (f.x < split_x) {
             vec2 uv = (vec2(q) + 0.5 - vec2(frame.raster_margin)) / max(vec2(frame.tube_size - 2 * frame.raster_margin), vec2(1.0));
             if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) {
@@ -133,7 +137,9 @@ void main() {
             out_color = vec4(dither(clamp(raw, vec3(0.0), vec3(1.0)), f), 1.0);
             return;
         }
-        if (f.x < split_x + 2.0) {
+        bool divider_a = params.compare_position > 0.0 && f.x < split_x + 2.0;
+        bool divider_b = params.compare_position_b < 1.0 && f.x >= split_b && f.x < split_b + 2.0;
+        if (divider_a || divider_b) {
             out_color = vec4(1.0);
             return;
         }
