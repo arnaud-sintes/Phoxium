@@ -115,9 +115,12 @@ pub fn keep(new: &mut Params, old: &Params) {
 
 /// Amplifier sub-samples per source pixel (`FrameConstants::amp_k`) for the tier: `amp_samples` (at least 1) in
 /// `exact` and `standard`; in `fast` and `low` no more than the host pixels per source pixel `px_per_source_px`
-/// (rounded up), and never below the table default 4 (`gpu::AMP_K`) or below the setting when it is lower. A
+/// (rounded up, at least 1: 1 for a source as big as the output), never above the setting. A
 /// sub-sample narrower than a host pixel is box-filtered by the beam spot (sigma above one host pixel at every
 /// preset), so the finer amplifier sampling only moves light within a pixel (measured error in the tier table).
+/// Until 2026-12-02 the result was never below the table default 4 (`gpu::AMP_K`): at a 1080p source that kept
+/// `screen` and `amp` at 18 to 24 ms on the tube presets instead of 7 to 10 (QUESTIONS, "Baking ... step 1"); a
+/// 240p game on a 1080p output has 6 host pixels per source pixel and is unchanged.
 /// The renderer then limits the result to what the GPU can allocate, in every tier ([`clamp_amp_k`], R-02).
 pub fn amp_k(p: &Params, px_per_source_px: f64) -> i32 {
     let k = p.amp_samples.max(1);
@@ -126,7 +129,7 @@ pub fn amp_k(p: &Params, px_per_source_px: f64) -> i32 {
         return k;
     }
     let resolved = px_per_source_px.ceil().min(f64::from(i32::MAX)) as i32;
-    k.min(resolved.max(crate::gpu::AMP_K as i32))
+    k.min(resolved)
 }
 
 /// What the GPU allows for one chain image (R-02): its largest 2D image side (`maxImageDimension2D`, 16384 on
@@ -480,7 +483,9 @@ mod tests {
         assert_eq!(amp_k(&p(Tier::Standard, 16), 4.5), 16);
         assert_eq!(amp_k(&p(Tier::Fast, 16), 4.5), 5);
         assert_eq!(amp_k(&p(Tier::Low, 16), 6.0), 6);
-        assert_eq!(amp_k(&p(Tier::Fast, 16), 2.0), 4, "never below the default K");
+        assert_eq!(amp_k(&p(Tier::Fast, 16), 2.0), 2, "the host pixels per source pixel, rounded up");
+        assert_eq!(amp_k(&p(Tier::Fast, 16), 1.0), 1, "a source as big as the output: one sample");
+        assert_eq!(amp_k(&p(Tier::Low, 16), 0.4), 1, "never below 1");
         assert_eq!(amp_k(&p(Tier::Fast, 2), 9.0), 2, "never above the setting");
         assert_eq!(amp_k(&p(Tier::Fast, 0), 9.0), 1);
         assert_eq!(amp_k(&p(Tier::Fast, 16), 0.0), 16, "unplaced: the setting");
