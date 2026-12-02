@@ -343,6 +343,12 @@ impl Renderer {
         self.pipeline.as_ref().and_then(Pipeline::notice)
     }
 
+    /// Whether the last frame was evaluated as `fast` only because its source is big ([`crate::quality::for_source`]):
+    /// the automatic drop then starts from `fast`, the tier already in force.
+    pub fn big_source_forced(&self) -> bool {
+        self.pipeline.as_ref().is_some_and(Pipeline::big_source)
+    }
+
     /// The notices that appeared since the previous call, each once (for a log or a toast).
     pub fn take_gpu_notices(&mut self) -> Vec<String> {
         self.pipeline.as_mut().map(Pipeline::take_notices).unwrap_or_default()
@@ -440,7 +446,13 @@ impl Renderer {
             }
             // Everything that can fail for a reason other than the device or the surface (settings,
             // pipeline creation, image allocation) is done before the acquire.
-            let params = crate::quality::effective(&self.params, self.quality_drop);
+            let params = pipeline.frame_params(
+                &self.params,
+                self.quality_drop,
+                view,
+                &self.settings,
+                self.presenter.extent(),
+            );
             pipeline.prepare(
                 &self.ctx,
                 view,
@@ -482,7 +494,13 @@ impl Renderer {
             extent: self.presenter.extent(),
             format: self.presenter.format(),
         };
-        let params = crate::quality::effective(&self.params, self.quality_drop);
+        let params = pipeline.frame_params(
+            &self.params,
+            self.quality_drop,
+            view,
+            &self.settings,
+            self.presenter.extent(),
+        );
         let cb = pipeline.record_ui(&self.ctx, view, &self.settings, &params, &target, ui)?;
         if snapshot {
             // Colour attachment to transfer source, copy the picture out, transfer source to present.

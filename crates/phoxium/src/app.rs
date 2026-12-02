@@ -2295,7 +2295,11 @@ pub fn run() -> Res<()> {
                 let refresh = output::refresh_hz(win.hwnd);
                 renderer.set_refresh_hz(refresh.unwrap_or(60.0));
                 let period_ms = refresh.map_or(1000.0 / 60.0, |hz| 1000.0 / hz);
-                let user_tier = crate::quality::tier(&params);
+                // A big source makes `standard` run as `fast` (quality::for_source): the drop starts from there.
+                let user_tier = match crate::quality::tier(&params) {
+                    crate::quality::Tier::Standard if renderer.big_source_forced() => crate::quality::Tier::Fast,
+                    t => t,
+                };
                 // With a motion clarity sweep the beam stages run once per sweep: the refresh that runs them has to fit
                 // the period, not the mean of the light ones among it.
                 let heavy_ms = renderer.take_heavy_ms();

@@ -652,6 +652,8 @@ pub struct Pipeline {
     limits: ImageLimits,
     /// What the pipeline limited or left out (R-02, R-01).
     notices: Notices,
+    /// The last frame was evaluated as `fast` because its source is big ([`quality::for_source`]).
+    big_source: bool,
     /// Motion clarity (`scan`): the beam sweep in progress and what is held between its refreshes.
     sweep: SweepState,
     /// Set when a failed submission left a slot without a usable fence (R-28): every later frame fails with it.
@@ -822,6 +824,7 @@ impl Pipeline {
             headroom: None,
             limits: ctx.image_limits(),
             notices: Notices::default(),
+            big_source: false,
             broken: None,
             #[cfg(test)]
             fail_staging_alloc: None,
@@ -1036,6 +1039,45 @@ impl Pipeline {
     /// SDR headroom readout of the last recorded frame (T-84, `crate::headroom`), `None` before the first.
     pub(super) fn headroom(&self) -> Option<Headroom> {
         self.headroom.map(|(_, h)| h)
+    }
+
+    /// The parameters of a frame ([`quality::for_source`]): the selected `params` with the automatic drop `drop`
+    /// and, for a big source, the switch to `fast`, with a notice while the source forces it. The ratio is that of
+    /// the placed tube image to the source ([`quality::amp_k`]).
+    pub(super) fn frame_params(
+        &mut self,
+        params: &Params,
+        drop: u32,
+        view: View,
+        settings: &Settings,
+        extent: vk::Extent2D,
+    ) -> Params {
+        let placed = FrameConstants::placed(
+            view.native,
+            (extent.width, extent.height),
+            settings.integer_scale,
+            params,
+        );
+        let ratio = f64::from(placed.tube_size[0]) / f64::from(view.native.0.max(1));
+        let (eff, switched) = quality::for_source(params, drop, ratio);
+        self.big_source = switched;
+        self.notices.set(
+            "quality: big source",
+            switched.then(|| {
+                format!(
+                    "quality: fast ({} x {} source, {ratio:.1} host pixels per source pixel; the automatic quality \
+                     keeps the beam cheap for a big source: choose exact, or turn the automatic quality off, to \
+                     keep the selected tier)",
+                    view.native.0, view.native.1
+                )
+            }),
+        );
+        eff
+    }
+
+    /// Whether the last frame's source forced `fast` ([`Pipeline::frame_params`]).
+    pub(super) fn big_source(&self) -> bool {
+        self.big_source
     }
 
     /// The notices in force (R-02, R-01), joined; `None` when nothing is limited.

@@ -86,6 +86,36 @@ pub fn effective(p: &Params, drop: u32) -> Params {
     }
 }
 
+/// Host pixels per source pixel below which a source counts as big for the automatic switch ([`for_source`]): the
+/// source is less than twice as wide as the output resolves it. Measured on the reference GPU (QUESTIONS,
+/// "Baking the content-independent part of the chain: step 1 measured", and the follow-up on the switch): in
+/// `standard` on a 1080p output a 480p source (2.25 host pixels per source pixel) costs 7.6 to 11.2 ms and a 720p
+/// source (1.5) 25 to 38 ms on the tube presets, a 1080p source (1.0) 47 to 78 ms; `fast` costs 2.8 to 4.2, 6.0 to
+/// 9.5 and 7.7 to 12.6 ms.
+pub const BIG_SOURCE_RATIO: f64 = 2.0;
+
+/// The parameters a frame is evaluated with: the selected tier lowered by the automatic drop ([`effective`]), and,
+/// while the automatic quality is on and the selected tier is `standard`, no more exact than `fast` for a big
+/// source (fewer than [`BIG_SOURCE_RATIO`] host pixels per source pixel: the beam sums every source line and
+/// amplifier sample in reach of the spot, so its cost follows the source size, and the cost of `standard` on a
+/// 720p or larger source is over a 60 Hz frame on the tube presets). `exact` is never changed (it was chosen), and
+/// with `quality_auto` off nothing is. The flag is true when the source made the switch (the renderer tells the
+/// user once). `px_per_source_px` is the width of the tube image over the source's ([`amp_k`]); not positive or NaN
+/// (not placed) counts as not big.
+pub fn for_source(p: &Params, drop: u32, px_per_source_px: f64) -> (Params, bool) {
+    let big =
+        p.quality_auto && tier(p) == Tier::Standard && px_per_source_px > 0.0 && px_per_source_px < BIG_SOURCE_RATIO;
+    if big {
+        // The drop counts from `fast`, the tier the selection became.
+        let base = Params {
+            quality_tier: Tier::Fast.param(),
+            ..*p
+        };
+        return (effective(&base, drop), true);
+    }
+    (effective(p, drop), false)
+}
+
 /// The parameter ids of the machine settings: the quality ones, the host display's subpixel layout
 /// (`mask_host_subpixel`) and the motion clarity ones (`scan_*`: they describe the screen's refresh and the viewer's
 /// choice, not the tube). [`keep`] copies them; "Reset look overrides" keeps them.
@@ -472,6 +502,73 @@ mod tests {
         );
     }
 
+    /// The automatic switch for a big source: `standard` selected with the automatic quality on and fewer than
+    /// [`BIG_SOURCE_RATIO`] host pixels per source pixel is evaluated as `fast`; nothing else is changed (`exact`,
+    /// `fast`, `low`, the automatic quality off, a small or unplaced source), and the drop still goes below it.
+    #[test]
+    fn a_big_source_switches_standard_to_fast() {
+        let p = |t: Tier, auto: bool| Params {
+            quality_tier: t.param(),
+            quality_auto: auto,
+            ..Params::default()
+        };
+        let tier_of = |t: Tier, auto: bool, drop: u32, ratio: f64| {
+            let (eff, switched) = for_source(&p(t, auto), drop, ratio);
+            (tier(&eff), switched)
+        };
+        assert_eq!(
+            tier_of(Tier::Standard, true, 0, 1.0),
+            (Tier::Fast, true),
+            "a 1080p source on 1080p"
+        );
+        assert_eq!(
+            tier_of(Tier::Standard, true, 0, 1.5),
+            (Tier::Fast, true),
+            "720p on 1080p"
+        );
+        assert_eq!(tier_of(Tier::Standard, true, 0, 1.99), (Tier::Fast, true));
+        assert_eq!(
+            tier_of(Tier::Standard, true, 0, 2.0),
+            (Tier::Standard, false),
+            "the limit is exclusive"
+        );
+        assert_eq!(
+            tier_of(Tier::Standard, true, 0, 4.5),
+            (Tier::Standard, false),
+            "a 240p game"
+        );
+        assert_eq!(
+            tier_of(Tier::Standard, true, 0, 0.0),
+            (Tier::Standard, false),
+            "unplaced"
+        );
+        assert_eq!(tier_of(Tier::Standard, true, 0, f64::NAN), (Tier::Standard, false));
+        assert_eq!(
+            tier_of(Tier::Standard, false, 0, 1.0),
+            (Tier::Standard, false),
+            "automatic quality off"
+        );
+        assert_eq!(
+            tier_of(Tier::Exact, true, 0, 1.0),
+            (Tier::Exact, false),
+            "exact was chosen"
+        );
+        assert_eq!(tier_of(Tier::Fast, true, 0, 1.0), (Tier::Fast, false));
+        assert_eq!(tier_of(Tier::Low, true, 0, 1.0), (Tier::Low, false));
+        // The drop counts from fast, the tier the selection became: one step is low, and low is the floor.
+        assert_eq!(tier_of(Tier::Standard, true, 1, 1.0), (Tier::Low, true));
+        assert_eq!(tier_of(Tier::Standard, true, 2, 1.0), (Tier::Low, true));
+        // Only the tier changes.
+        let (eff, _) = for_source(&p(Tier::Standard, true), 0, 1.0);
+        assert_eq!(
+            Params {
+                quality_tier: Tier::Standard.param(),
+                ..eff
+            },
+            p(Tier::Standard, true)
+        );
+    }
+
     #[test]
     fn amp_k_is_capped_in_fast_and_low_only() {
         let p = |t: Tier, k: i32| Params {
@@ -483,8 +580,16 @@ mod tests {
         assert_eq!(amp_k(&p(Tier::Standard, 16), 4.5), 16);
         assert_eq!(amp_k(&p(Tier::Fast, 16), 4.5), 5);
         assert_eq!(amp_k(&p(Tier::Low, 16), 6.0), 6);
-        assert_eq!(amp_k(&p(Tier::Fast, 16), 2.0), 2, "the host pixels per source pixel, rounded up");
-        assert_eq!(amp_k(&p(Tier::Fast, 16), 1.0), 1, "a source as big as the output: one sample");
+        assert_eq!(
+            amp_k(&p(Tier::Fast, 16), 2.0),
+            2,
+            "the host pixels per source pixel, rounded up"
+        );
+        assert_eq!(
+            amp_k(&p(Tier::Fast, 16), 1.0),
+            1,
+            "a source as big as the output: one sample"
+        );
         assert_eq!(amp_k(&p(Tier::Low, 16), 0.4), 1, "never below 1");
         assert_eq!(amp_k(&p(Tier::Fast, 2), 9.0), 2, "never above the setting");
         assert_eq!(amp_k(&p(Tier::Fast, 0), 9.0), 1);

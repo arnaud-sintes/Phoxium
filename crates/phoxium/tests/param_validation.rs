@@ -89,7 +89,7 @@ fn typed_or_loaded_zero_tube_sizes_never_give_an_empty_tube_domain() {
 fn shipped_presets_are_inside_the_hard_ranges_and_round_trip() {
     let lib = Library::embedded();
     assert!(lib.warnings.is_empty(), "{:?}", lib.warnings);
-    assert_eq!(lib.list().len(), 10);
+    assert_eq!(lib.list().len(), 11);
     for p in lib.list() {
         assert!(p.warnings.is_empty(), "{}: {:?}", p.id, p.warnings);
         for (id, v) in &p.values {
