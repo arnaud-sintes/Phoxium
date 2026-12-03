@@ -84,12 +84,23 @@ pub fn black_level(contrast: f64) -> f64 {
 }
 
 /// The light a host pixel shows for a pixel of light `x` (the source's linear light of that channel, white = 1): the
-/// opening's coverage times the pixel's light lifted by the black level, `coverage (b + (1 - b) x)`.
-// The cell, the channel, the pixel's light, the host pixel's box (centre and size) and the contrast: a struct would only repeat them.
+/// opening's coverage times the pixel's light lifted by the black level, scaled by the panel's white level `white`
+/// (a share of the output's white, 1 = the full white): `white coverage (b + (1 - b) x)`.
+// The cell, the channel, the pixel's light, the host pixel's box (centre and size), the contrast and the white level: a struct would only repeat them.
 #[allow(clippy::too_many_arguments)]
-pub fn light(cell: &Cell, channel: usize, x: f64, fx: f64, fy: f64, dx: f64, dy: f64, contrast: f64) -> f64 {
+pub fn light(
+    cell: &Cell,
+    channel: usize,
+    x: f64,
+    fx: f64,
+    fy: f64,
+    dx: f64,
+    dy: f64,
+    contrast: f64,
+    white: f64,
+) -> f64 {
     let b = black_level(contrast);
-    cell.coverage(channel, fx, fy, dx, dy) * (b + (1.0 - b) * x)
+    white * cell.coverage(channel, fx, fy, dx, dy) * (b + (1.0 - b) * x)
 }
 
 /// The share of the distance to the target that a first-order lag of time constant `tau_ms` covers in `dt_ms`:
@@ -216,10 +227,19 @@ mod tests {
     fn the_contrast_lifts_the_blacks() {
         assert!(close(black_level(8.0), 0.125, 1e-12));
         let (fx, fy, d) = (0.5, 0.5, 1.0);
-        let white = light(&GRID, 0, 1.0, fx, fy, d, d, 8.0);
-        let black = light(&GRID, 0, 0.0, fx, fy, d, d, 8.0);
+        let white = light(&GRID, 0, 1.0, fx, fy, d, d, 8.0, 1.0);
+        let black = light(&GRID, 0, 0.0, fx, fy, d, d, 8.0, 1.0);
         assert!(close(white, 1.0, 1e-9) && close(black, 0.125, 1e-9), "{white} {black}");
-        assert!(close(light(&GRID, 0, 0.5, fx, fy, d, d, 8.0), 0.5625, 1e-9));
+        assert!(close(light(&GRID, 0, 0.5, fx, fy, d, d, 8.0, 1.0), 0.5625, 1e-9));
+    }
+
+    /// The white level scales the whole light, black included, and 1 changes nothing.
+    #[test]
+    fn the_white_level_scales_the_light() {
+        let (fx, fy, d) = (0.5, 0.5, 1.0);
+        let half = light(&GRID, 0, 1.0, fx, fy, d, d, 8.0, 0.5);
+        let black = light(&GRID, 0, 0.0, fx, fy, d, d, 8.0, 0.5);
+        assert!(close(half, 0.5, 1e-9) && close(black, 0.0625, 1e-9), "{half} {black}");
     }
 
     #[test]

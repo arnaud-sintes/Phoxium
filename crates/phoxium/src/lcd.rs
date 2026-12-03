@@ -8,7 +8,7 @@
 //! the picture (the phosphor and optics slots still run if they are on: leave them off for a handheld).
 //!
 //! [`render_params`] resolves the handheld **model** into the panel parameters the chain reads: for `custom` the
-//! parameters are used as they are; for a named handheld the aperture, edge softness, subpixel layout, contrast and
+//! parameters are used as they are; for a named handheld the aperture, edge softness, subpixel layout, contrast, white level and
 //! response come from [`MODELS`]. **Every number there is an estimate for the class of panel, not a measurement** (no
 //! datasheet was used): they are chosen to give the look people know and are meant to be changed in `custom`.
 
@@ -27,6 +27,8 @@ pub struct Model {
     pub edge_softness: f32,
     pub subpixel: u32,
     pub contrast: f32,
+    /// The panel's white as a share of the output's white (a reflective panel is dim).
+    pub white: f32,
     pub response_rise_ms: f32,
     pub response_fall_ms: f32,
     /// Where the numbers come from.
@@ -42,6 +44,7 @@ pub const MODELS: [Model; 4] = [
         edge_softness: 0.08,
         subpixel: LCD_SUBPIXEL_OFF,
         contrast: 6.0,
+        white: 0.45,
         response_rise_ms: 70.0,
         response_fall_ms: 110.0,
         note: "A reflective STN panel: low contrast (a black that is the room's light), thick glass that softens the edges, and a slow response, the famous ghosting; slower to relax than to switch.",
@@ -53,6 +56,7 @@ pub const MODELS: [Model; 4] = [
         edge_softness: 0.06,
         subpixel: LCD_SUBPIXEL_OFF,
         contrast: 14.0,
+        white: 0.55,
         response_rise_ms: 45.0,
         response_fall_ms: 60.0,
         note: "A film-compensated STN panel: sharper, more contrasty and about twice as fast as the DMG's, with the same thin dark grid.",
@@ -64,6 +68,7 @@ pub const MODELS: [Model; 4] = [
         edge_softness: 0.06,
         subpixel: LCD_SUBPIXEL_RGB,
         contrast: 9.0,
+        white: 0.55,
         response_rise_ms: 30.0,
         response_fall_ms: 40.0,
         note: "A reflective TFT with red, green and blue stripes: a heavier grid, much less ghosting, a modest contrast.",
@@ -75,6 +80,7 @@ pub const MODELS: [Model; 4] = [
         edge_softness: 0.05,
         subpixel: LCD_SUBPIXEL_RGB,
         contrast: 14.0,
+        white: 0.55,
         response_rise_ms: 24.0,
         response_fall_ms: 30.0,
         note: "A reflective TFT with stripes, a little faster and more contrasty than the Color's, and the heaviest grid.",
@@ -98,6 +104,7 @@ pub fn render_params(params: &Params) -> Params {
         p.lcd_edge_softness = m.edge_softness;
         p.lcd_subpixel = m.subpixel;
         p.lcd_contrast = m.contrast;
+        p.lcd_white = m.white;
         p.lcd_response_rise_ms = m.response_rise_ms;
         p.lcd_response_fall_ms = m.response_fall_ms;
     }
@@ -142,6 +149,7 @@ mod tests {
                 lcd_edge_softness: base.lcd_edge_softness,
                 lcd_response_rise_ms: base.lcd_response_rise_ms,
                 lcd_response_fall_ms: base.lcd_response_fall_ms,
+                lcd_white: base.lcd_white,
                 ..r
             },
             gbc,
@@ -159,6 +167,7 @@ mod tests {
                 ("lcd_aperture", m.aperture),
                 ("lcd_edge_softness", m.edge_softness),
                 ("lcd_contrast", m.contrast),
+                ("lcd_white", m.white),
                 ("lcd_response_rise_ms", m.response_rise_ms),
                 ("lcd_response_fall_ms", m.response_fall_ms),
             ] {

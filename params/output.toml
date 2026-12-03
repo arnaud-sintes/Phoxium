@@ -18,6 +18,38 @@ description = "Scale factor from the tube's linear light to the host panel's lin
 group = "Output"
 
 [[param]]
+id = "output_brightness"
+stage = "output"
+type = "f32"
+unit = "1"
+default = 0.0
+min = -0.3
+max = 0.3
+hard_min = -1.0
+hard_max = 1.0
+hard_why = "an offset of the display value (0 to 1): beyond one whole range the picture is all black or all white"
+tag = "E"
+source = "Owner request 2026-12-03 (a general brightness and contrast, after the handheld LCD was too bright); the monitor-knob convention: an offset added to the encoded display value after the host transfer, a display-domain adjustment, not a tube parameter"
+description = "A general brightness of the final picture, like the knob of a monitor: an offset added to the display value (after the host transfer, before the dither). Negative darkens and crushes the shadows, positive lifts the blacks. 0 changes nothing. To dim the light itself use the exposure; to model a tube's brightness knob see the TV controls."
+group = "Output"
+
+[[param]]
+id = "output_contrast"
+stage = "output"
+type = "f32"
+unit = "1"
+default = 1.0
+min = 0.5
+max = 1.6
+hard_min = 0.05
+hard_max = 10.0
+hard_why = "a positive gain of the display value around mid grey: 0 would be a flat grey, and far above 10 the picture is black and white"
+tag = "E"
+source = "Owner request 2026-12-03 (a general brightness and contrast, after the handheld LCD was too bright); the monitor-knob convention: a gain of the encoded display value around 0.5, a display-domain adjustment, not a tube parameter"
+description = "A general contrast of the final picture, like the knob of a monitor: a gain of the display value around mid grey (after the host transfer, before the dither). Above 1 darkens the darks and brightens the lights, below 1 flattens the picture. 1 changes nothing."
+group = "Output"
+
+[[param]]
 id = "output_match_srgb"
 stage = "output"
 type = "bool"

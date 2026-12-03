@@ -42,8 +42,8 @@ mod common;
 
 use crt_model::colour::{gun_power, srgb_eotf};
 use crt_model::output::{
-    apply, dithered_code, encode_power, encode_srgb, ordered_threshold, shoulder, shoulder_rate, shoulder_with_rate,
-    tube_to_display, D65, IDENTITY,
+    adjust, apply, dithered_code, encode_power, encode_srgb, ordered_threshold, shoulder, shoulder_rate,
+    shoulder_with_rate, tube_to_display, D65, IDENTITY,
 };
 use phoxium::gpu::{
     output_matrix, ClipCounts, FrameConstants, Headless, ImageF32, Rendered, Settings, StageInput, StageRun,
@@ -370,6 +370,49 @@ fn exposure_scales_linear_light() {
             );
         }
     }
+    drop(gpu);
+}
+
+#[test]
+fn brightness_and_contrast_follow_the_oracle_and_are_off_by_default() {
+    let Some(mut gpu) = gpu("brightness_and_contrast") else {
+        return;
+    };
+    let tube = image(6, 1, |x, _| {
+        let v = [0.0, 0.1, 0.3, 0.5, 0.8, 1.0][x as usize];
+        [v, v * 0.5, 1.0 - v]
+    });
+    let base = encode(
+        &mut gpu,
+        &tube,
+        &Params::default(),
+        Transfer::Identity,
+        TargetFormat::Rgba32F,
+        0,
+    );
+    for (b, c) in [(0.0, 1.3), (-0.1, 1.0), (0.08, 0.7), (-0.05, 1.5)] {
+        let mut p = Params::default();
+        set(&mut p, "output_brightness", ParamValue::F32(b as f32));
+        set(&mut p, "output_contrast", ParamValue::F32(c as f32));
+        let r = encode(&mut gpu, &tube, &p, Transfer::Identity, TargetFormat::Rgba32F, 0);
+        for x in 0..6 {
+            let (t, g) = (base.output.pixel(x, 0), r.output.pixel(x, 0));
+            for k in 0..3 {
+                let want = adjust(f64::from(t[k]), b, c);
+                assert!(
+                    (f64::from(g[k]) - want).abs() <= 1e-5,
+                    "b {b} c {c} x {x} ch {k}: {} vs {want}",
+                    g[k]
+                );
+            }
+        }
+    }
+    // The defaults are the picture as it was, bit for bit.
+    let mut same = Params::default();
+    set(&mut same, "output_brightness", ParamValue::F32(0.0));
+    set(&mut same, "output_contrast", ParamValue::F32(1.0));
+    let r = encode(&mut gpu, &tube, &same, Transfer::Identity, TargetFormat::Rgba32F, 0);
+    assert_eq!(r.output.rgba, base.output.rgba);
     drop(gpu);
 }
 

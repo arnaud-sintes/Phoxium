@@ -18,6 +18,8 @@
 //      CPU solved the rate for (shoulder mode), a hard clip at 1 for knee 1 or rate 0 (the other modes);
 //      negative channels clip to 0 (gamut clip in linear light);
 //   5. host EOTF inverse chosen by the push constants (pure power, default 2.2, or piecewise sRGB: COL-3);
+//   5b. general brightness and contrast (`output_brightness`, `output_contrast`): clamp((v - 0.5) c + 0.5 + b, 0, 1) on the
+//      display value, skipped at 0 and 1 (the picture only: not the bezel, not the split view's source side);
 //   6. dither of 1 LSB of the target format (COL-4, CAP-9) when `levels` > 0 and the mode is not off:
 //      code = floor(v levels + threshold), threshold in [0, 1), so the error is below one code and its
 //      mean is zero. Float targets (levels = 0) are never dithered.
@@ -159,5 +161,10 @@ void main() {
     }
 
     vec3 v = transfer_from_linear(shoulder_rate(c, pc.knee, pc.rate), pc.transfer, pc.gamma);
+    // General brightness and contrast (monitor knobs) on the display value: skipped at the defaults, so those are
+    // bit for bit the picture without them.
+    if (params.output_brightness != 0.0 || params.output_contrast != 1.0) {
+        v = clamp((v - 0.5) * params.output_contrast + 0.5 + params.output_brightness, 0.0, 1.0);
+    }
     out_color = vec4(dither(v, f), 1.0);
 }

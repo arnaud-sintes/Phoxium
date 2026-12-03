@@ -11,7 +11,7 @@
 // The light of a host pixel is the area average of the opening over the host pixel's box (the periodic integral of the
 // opening, exact at any cell size, widened by the edge softness), divided by the opening's share of the cell so that a
 // pixel of light x gives x on average (a flat white stays white); the pixel's light is lifted by the black level
-// 1 / lcd_contrast. The liquid crystal follows the result with a first-order lag per channel (rise or fall coefficient
+// 1 / lcd_contrast, and the whole is scaled by the panel's white level `lcd_white` (a reflective panel's white is dim). The liquid crystal follows the result with a first-order lag per channel (rise or fall coefficient
 // pc.a, from the frame time and the rise and fall times, on the CPU): the output is also the history, read back from
 // the stage's own image (the grid is the same every frame, so the lag of the result is the grid times the lag of the
 // light). mode 1: no valid history (first frame, size change, the stage did not run before): the output is the target.
@@ -76,7 +76,7 @@ void main() {
             cx = vec3(axis_coverage(u.x, w.x, 0.5 - 0.5 * side, 0.5 + 0.5 * side) / side);
         }
         float black = 1.0 / max(params.lcd_contrast, 1.0);
-        target = cx * cy * (vec3(black) + (1.0 - black) * x);
+        target = params.lcd_white * cx * cy * (vec3(black) + (1.0 - black) * x);
     }
 
     vec3 result = target;

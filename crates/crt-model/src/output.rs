@@ -172,6 +172,12 @@ pub fn encode_srgb(l: f64) -> f64 {
     }
 }
 
+/// The general brightness and contrast of the final picture (monitor knobs), on the display value `v` (after the host
+/// transfer): `clamp((v - 0.5) contrast + 0.5 + brightness, 0, 1)`. Brightness 0 and contrast 1 are the identity.
+pub fn adjust(v: f64, brightness: f64, contrast: f64) -> f64 {
+    ((v - 0.5) * contrast + 0.5 + brightness).clamp(0.0, 1.0)
+}
+
 /// Entry (x, y) of the 8x8 Bayer matrix, 0..=63: the bits of `x ^ y` and `y`, interleaved and read
 /// reversed (a0 y0 a1 y1 a2 y2 from the most significant bit, a = x ^ y). Row 0 starts 0, 32, 8, 40, 2.
 pub fn bayer8(x: u32, y: u32) -> u32 {
@@ -197,6 +203,19 @@ pub fn dithered_code(v: f64, levels: f64, threshold: f64) -> f64 {
 mod tests {
     use super::*;
     use crate::close;
+
+    /// Brightness 0 and contrast 1 are the identity; contrast pivots on mid grey; the result stays in [0, 1].
+    #[test]
+    fn adjust_is_the_identity_pivots_on_mid_grey_and_clamps() {
+        for v in [0.0, 0.2, 0.5, 0.9, 1.0] {
+            assert!(close(adjust(v, 0.0, 1.0), v, 1e-12));
+        }
+        assert!(close(adjust(0.5, 0.0, 2.0), 0.5, 1e-12));
+        assert!(close(adjust(0.75, 0.0, 2.0), 1.0, 1e-12));
+        assert!(close(adjust(0.25, 0.0, 1.5), 0.125, 1e-12));
+        assert!(close(adjust(0.4, 0.1, 1.0), 0.5, 1e-12));
+        assert!(close(adjust(0.1, -0.2, 1.0), 0.0, 1e-12));
+    }
 
     #[test]
     fn srgb_primaries_with_d65_are_identity() {

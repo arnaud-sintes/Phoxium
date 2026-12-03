@@ -63,6 +63,7 @@ fn panel(subpixel: u32) -> Params {
         lcd_edge_softness: 0.05,
         lcd_subpixel: subpixel,
         lcd_contrast: 8.0,
+        lcd_white: 0.8,
         lcd_response_rise_ms: 0.0,
         lcd_response_fall_ms: 0.0,
         ..Params::default()
@@ -113,6 +114,7 @@ fn oracle_pixel(p: &Params, x: u32, y: u32, ch: usize, colour: [f64; 3]) -> f64 
         cx,
         cy,
         f64::from(p.lcd_contrast),
+        f64::from(p.lcd_white),
     )
 }
 

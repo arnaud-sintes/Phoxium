@@ -884,7 +884,7 @@ fn menu_config() -> UiConfig {
 fn tall_config() -> UiConfig {
     UiConfig {
         layout: phoxium::settings::UiState {
-            menu_h: 1120.0,
+            menu_h: 1220.0,
             menu_w: 520.0,
             menu_y: 4.0,
             ..phoxium::settings::UiState::default()
@@ -973,7 +973,7 @@ fn search_and_the_advanced_toggle_choose_the_rows() {
     let Some(mut rig) = Rig::with_config(
         "search_and_the_advanced_toggle_choose_the_rows",
         1280,
-        1140,
+        1240,
         tall_config(),
     ) else {
         return;

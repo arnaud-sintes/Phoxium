@@ -7,6 +7,16 @@ Every change goes under `## [Unreleased]` as it is made. Publishing renames that
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-03
+
+### Fixed
+
+- **The handheld LCD was far too bright and white** (owner report, 2026-12-03, after 0.13.0): the panel drew its white at the full white of the output and lifted its black to 1 over the contrast of that white, so the picture was washed out (a mean of 137 for the Game Boy DMG model on a 69 source frame, a black level of about 45 % in the output's encoding). New parameter `lcd_white` (Handheld LCD panel, 0.1 to 1, 1 by default for `custom`: the panel's white as a share of the output's white, the black level lying under it); the named models set it (DMG 0.45, Pocket, Color and Advance 0.55: estimates, a reflective panel's white is dim room light). Same frame: a mean of 95 for the DMG. Oracle `crt_model::lcd::light` takes the white level, `tests/stage_lcd.rs` checks the GPU at 0.8, REFERENCE.md "Handheld LCD". Not checked against a real Game Boy. For a named model the brightness is adjusted with the output exposure, brightness and contrast; `lcd_white` is read in `custom`.
+
+### Added
+
+- **General brightness and contrast** (`output_brightness` -0.3 to 0.3, `output_contrast` 0.5 to 1.6; Output panel; owner request, 2026-12-03): the two knobs of a monitor on the final picture, after the host transfer and before the dither: `clamp((v - 0.5) c + 0.5 + b, 0, 1)`. Off at 0 and 1 (the picture is bit for bit what it was). Oracle `crt_model::output::adjust`, `tests/stage_output.rs` (GPU against the oracle, identity at the defaults), REFERENCE.md "Brightness and contrast". Not applied to the cabinet's bezel nor to the source side of the split view.
+
 ## [0.13.0] - 2026-12-03
 
 ### Fixed
