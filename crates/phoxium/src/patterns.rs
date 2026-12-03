@@ -108,6 +108,78 @@ impl FromStr for Pattern {
     }
 }
 
+/// A test pattern the window list offers as a source (the "Test pattern" row of the picker): the text of the choice,
+/// the pattern as `--pattern` writes it, and what to look at. Every one is a [`DEFAULT_SIZE`] picture.
+pub struct PickerPattern {
+    pub label: &'static str,
+    pub spec: &'static str,
+    pub help: &'static str,
+}
+
+/// The patterns of the picker, in the order of the list.
+pub const PICKER_PATTERNS: [PickerPattern; 12] = [
+    PickerPattern {
+        label: "Black level (PLUGE)",
+        spec: "pluge",
+        help: "Five bands of near-black steps (codes 0, 3, 6, 10, 16): the first must be black, the others distinguishable one from the next.",
+    },
+    PickerPattern {
+        label: "Grey ramp",
+        spec: "ramp",
+        help: "A horizontal ramp from black to white: no visible bands or steps, and no clipping at either end.",
+    },
+    PickerPattern {
+        label: "Convergence grid",
+        spec: "crosshatch:16",
+        help: "One-pixel lines every 16 pixels in both directions: straight, evenly spaced lines, and (through a tube) the misconvergence and the geometry.",
+    },
+    PickerPattern {
+        label: "Sharpness (alternate columns)",
+        spec: "grating:2",
+        help: "White and black columns, one pixel each: the contrast the screen and the beam keep at the finest horizontal detail.",
+    },
+    PickerPattern {
+        label: "Sharpness (1 px checkerboard)",
+        spec: "checker:1",
+        help: "A one-pixel checkerboard: the finest detail in both directions.",
+    },
+    PickerPattern {
+        label: "Scanlines (alternate rows)",
+        spec: "hline:2",
+        help: "A white row every two pixels: the scanline structure at 2 pixels per line.",
+    },
+    PickerPattern {
+        label: "Window 10 % white",
+        spec: "window:10",
+        help: "A small white window on black: a bright spot, its halo and the automatic beam limiter.",
+    },
+    PickerPattern {
+        label: "Window 50 % white",
+        spec: "window:50",
+        help: "Half of the picture area white on black: the beam limiter and the bloom around a large window.",
+    },
+    PickerPattern {
+        label: "Full white",
+        spec: "flat:255",
+        help: "The whole picture white: uniformity, the white balance, the headroom and the limiter at full load.",
+    },
+    PickerPattern {
+        label: "Moving bar",
+        spec: "bar:8:4",
+        help: "A white bar crossing the picture at four pixels a frame: smoothness of the motion (stutter, tearing) and persistence trails.",
+    },
+    PickerPattern {
+        label: "Moire",
+        spec: "moire:2",
+        help: "Vertical lines every 2 pixels over horizontal ones every 3: how the mask and the scanlines beat against the source's own pattern.",
+    },
+    PickerPattern {
+        label: "Single pixel",
+        spec: "point",
+        help: "One white pixel at the centre: the shape of the spot and the mask cell it lights.",
+    },
+];
+
 /// Parses `WxH` (both at least 1).
 pub fn parse_size(text: &str) -> Res<(u32, u32)> {
     let bad = || format!("expected WxH, got \"{text}\"");
@@ -197,6 +269,32 @@ mod tests {
 
     fn gen(text: &str, w: u32, h: u32, frame: u64) -> Vec<u8> {
         generate(&text.parse().unwrap(), w, h, frame)
+    }
+
+    /// The picker's patterns: every spec parses, none is listed twice, every label and help text is filled, and each
+    /// one draws a picture of the default size that is not a single level (a test card has something to look at).
+    #[test]
+    fn the_picker_patterns_parse_and_draw() {
+        let mut seen = std::collections::HashSet::new();
+        for p in &PICKER_PATTERNS {
+            assert!(seen.insert(p.spec), "{} listed twice", p.spec);
+            assert!(!p.label.is_empty() && p.help.len() > 20, "{}", p.spec);
+            let pattern: Pattern = p.spec.parse().unwrap_or_else(|e| panic!("{}: {e}", p.spec));
+            let (w, h) = DEFAULT_SIZE;
+            let frame = generate(&pattern, w, h, 0);
+            assert_eq!(frame.len(), (w * h * 4) as usize, "{}", p.spec);
+            let first = frame[0];
+            if p.spec != "flat:255" {
+                assert!(frame.chunks(4).any(|px| px[0] != first), "{} is one level", p.spec);
+            }
+        }
+        // The animated one is the moving bar, and it moves.
+        let animated: Vec<_> = PICKER_PATTERNS
+            .iter()
+            .filter(|p| is_animated(&p.spec.parse().unwrap()))
+            .map(|p| p.spec)
+            .collect();
+        assert_eq!(animated, ["bar:8:4"]);
     }
 
     #[test]

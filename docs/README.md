@@ -68,7 +68,7 @@ F10 opens the settings menu inside the output window. Every parameter of the tub
 
 By default the captured picture stays on the GPU (**zero-copy**). If the PC cannot do that, Phoxium falls back to a **CPU copy** by itself, which works everywhere. You can choose the CPU copy in the menu (Source, Capture) if the picture looks wrong, stutters or freezes.
 
-A window, a whole monitor ("Whole screen N"), a still image (a PNG file: **Open image**) or a video device (a capture card or a camera, in the list under **Capture card**) can be the source. A game in exclusive fullscreen cannot be captured; run it in a window or borderless fullscreen. Protected content is captured black, and a minimised window sends no frames until it is restored.
+A window, a whole monitor ("Whole screen N"), a still image (a PNG file: **Open image**), a generated test card (**Test pattern**: black level, ramp, grid, sharpness, windows, a moving bar) or a video device (a capture card or a camera, in the list under **Capture card**) can be the source. **Screen check-up** (next to Test pattern) is a short guided look at your screen with test cards: black level, banding, subpixel order, geometry, how the mask comes out at this size, motion. A game in exclusive fullscreen cannot be captured; run it in a window or borderless fullscreen. Protected content is captured black, and a minimised window sends no frames until it is restored.
 
 ## Settings and privacy
 

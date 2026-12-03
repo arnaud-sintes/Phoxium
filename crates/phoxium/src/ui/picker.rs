@@ -52,6 +52,10 @@ pub enum PickerAction {
     OpenImage,
     /// Use the video capture device number `i` of [`Picker::video`] as the source.
     OpenVideo(usize),
+    /// Use the test pattern number `i` of [`crate::patterns::PICKER_PATTERNS`] as the source.
+    OpenPattern(usize),
+    /// Start the screen check-up.
+    Checkup,
     /// The "ask at every start" check box changed.
     AskAtStart(bool),
     /// The first-run hint was dismissed; `true`: "Do not show again" was ticked.
@@ -378,6 +382,42 @@ fn card(ui: &Frame, p: &mut Picker, fonts: &Fonts, menu_key: &str, r: &mut Picke
                  computer plugged into it, or a camera. Its own picture size is the native raster.",
             );
         }
+    }
+    // A test pattern as the source (a card to judge the screen, the model or a preset by).
+    ui.align_text_to_frame_padding();
+    ui.text_colored(PALETTE.text_muted, "Test pattern");
+    ui.same_line();
+    let check_w = ui.calc_text_size("Screen check-up")[0] + 20.0 * s;
+    let spacing = ui.clone_style().item_spacing()[0];
+    ui.set_next_item_width((ui.content_region_avail()[0] - check_w - spacing).max(120.0 * s));
+    if let Some(_combo) = ui.begin_combo("##test_pattern", "Choose a test pattern") {
+        for (i, pat) in crate::patterns::PICKER_PATTERNS.iter().enumerate() {
+            if ui.selectable_config(format!("{}##pattern{i}", pat.label)).build() {
+                r.action = Some(PickerAction::OpenPattern(i));
+            }
+            r.items.push((format!("picker:pattern:{i}"), rect(ui)));
+            if ui.is_item_hovered() {
+                theme::tooltip(ui, pat.help);
+            }
+        }
+    }
+    r.items.push(("picker:pattern".into(), rect(ui)));
+    if ui.is_item_hovered() {
+        theme::tooltip(
+            ui,
+            "Use a generated test card (black level, ramp, grid, sharpness, windows, a moving bar, moire) as the source instead of a window.",
+        );
+    }
+    ui.same_line();
+    if ui.button_with_size("Screen check-up", [check_w, ui.frame_height()]) {
+        r.action = Some(PickerAction::Checkup);
+    }
+    r.items.push(("picker:checkup".into(), rect(ui)));
+    if ui.is_item_hovered() {
+        theme::tooltip(
+            ui,
+            "A short guided look at this screen with test cards: black level, banding, subpixel order, geometry, how the mask comes out at this size and the smoothness of motion. Shown without the CRT effect.",
+        );
     }
     ui.dummy([0.0, 2.0 * s]);
 

@@ -550,3 +550,97 @@ fn the_window_list_is_chosen_with_a_gamepad() {
     assert!(!rig.actions.contains(&SourceAction::Cancel));
     rig.finish();
 }
+
+/// The picker offers the generated test cards as sources: the "Test pattern" combo lists every pattern of
+/// `patterns::PICKER_PATTERNS` in order, and a choice is handed to the app as `SourceAction::OpenPattern(i)`.
+#[test]
+fn a_test_pattern_is_chosen_in_the_picker() {
+    let _g = lock();
+    let Some(mut rig) = Rig::new("a_test_pattern_is_chosen_in_the_picker", 1280, 720) else {
+        return;
+    };
+    rig.picker_with_windows();
+    rig.item("picker:pattern");
+    let combo = rig.item("picker:pattern");
+    rig.click(MenuRects::at(combo, 0.5, 0.5));
+    rig.frame(&[]);
+    for i in 0..phoxium::patterns::PICKER_PATTERNS.len() {
+        rig.item(&format!("picker:pattern:{i}"));
+    }
+    let third = rig.item("picker:pattern:2");
+    rig.click(MenuRects::at(third, 0.5, 0.5));
+    assert_eq!(rig.actions.last(), Some(&SourceAction::OpenPattern(2)));
+    rig.finish();
+}
+
+/// The screen check-up from the window list: the "Screen check-up" button starts it on step 0 (`SourceAction::Checkup`),
+/// Next and Back (buttons, or Right and Left) move between the steps, the last step's button is Done, Esc or Leave ends it
+/// (`SourceAction::CheckupEnd`) and the window list comes back; the card shows the facts it is given.
+#[test]
+fn the_screen_check_up_is_started_stepped_and_left() {
+    use phoxium::checkup::{Facts, STEPS};
+    let _g = lock();
+    let Some(mut rig) = Rig::new("the_screen_check_up_is_started_stepped_and_left", 1280, 720) else {
+        return;
+    };
+    rig.state.checkup = Facts {
+        refresh_hz: Some(59.94),
+        output: (1280, 720),
+        px_per_triad: Some(1.93),
+        host_subpixel: "off",
+        preset: Some("Sony PVM-20M4U".into()),
+    };
+    rig.picker_with_windows();
+    let button = rig.item("picker:checkup");
+    rig.click(MenuRects::at(button, 0.5, 0.5));
+    assert_eq!(rig.actions.last(), Some(&SourceAction::Checkup(0)));
+    assert!(rig.ui.checkup_open() && !rig.ui.picker_open());
+    rig.frame(&[]);
+    rig.item("checkup:card");
+    // Next, then Back, with the buttons.
+    let next = rig.item("checkup:next");
+    rig.click(MenuRects::at(next, 0.5, 0.5));
+    assert_eq!(rig.actions.last(), Some(&SourceAction::Checkup(1)));
+    rig.frame(&[]);
+    let back = rig.item("checkup:back");
+    rig.click(MenuRects::at(back, 0.5, 0.5));
+    assert_eq!(rig.actions.last(), Some(&SourceAction::Checkup(0)));
+    // The longest text (the subpixel step) fits the card.
+    rig.key(0x27, 0x4D, true);
+    rig.key(0x27, 0x4D, true);
+    let img = rig.frame(&[]);
+    write_png(&img, "checkup-subpixels");
+    rig.key(0x25, 0x4B, true);
+    rig.key(0x25, 0x4B, true);
+    // The keys: Right goes on to the last step (the card then offers Done and no Leave), Left goes back.
+    for step in 1..STEPS.len() {
+        rig.key(0x27, 0x4D, true);
+        assert_eq!(rig.actions.last(), Some(&SourceAction::Checkup(step)));
+    }
+    rig.frame(&[]);
+    assert!(
+        rig.ui.item_rect("checkup:leave").is_none(),
+        "the last step has Done only"
+    );
+    let img = rig.frame(&[]);
+    let card = rig.item("checkup:card");
+    assert!(
+        card[1][0] <= 1280.0 && card[1][1] <= 720.0 && card[0][0] >= 0.0,
+        "card {card:?}"
+    );
+    write_png(&img, "checkup-summary");
+    rig.key(0x25, 0x4B, true);
+    assert_eq!(rig.actions.last(), Some(&SourceAction::Checkup(STEPS.len() - 2)));
+    // Done on the last step ends it and brings the window list back.
+    rig.key(0x27, 0x4D, true);
+    rig.key(0x0D, 0x1C, false);
+    assert_eq!(rig.actions.last(), Some(&SourceAction::CheckupEnd));
+    assert!(!rig.ui.checkup_open() && rig.ui.picker_open());
+    // Esc ends it from any step.
+    let button = rig.item("picker:checkup");
+    rig.click(MenuRects::at(button, 0.5, 0.5));
+    rig.key(0x1B, 0x01, false);
+    assert_eq!(rig.actions.last(), Some(&SourceAction::CheckupEnd));
+    assert!(rig.ui.picker_open());
+    rig.finish();
+}

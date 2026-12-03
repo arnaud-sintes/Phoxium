@@ -50,6 +50,17 @@ const NO_FRAME: &str =
 /// The frame shown without a source (behind the picker): black, the tube's own size scale.
 const IDLE_SIZE: (u32, u32) = (320, 240);
 
+/// A generated test card as a source, with its first frame: the pattern of `spec` (`--pattern` syntax) at the default
+/// size. Used by the picker's "Test pattern" and by the screen check-up.
+fn pattern_source(spec: &str) -> Res<(source::Source, capture::Frame)> {
+    let src = source::Source::Pattern {
+        pattern: spec.parse()?,
+        size: crate::patterns::DEFAULT_SIZE,
+    };
+    let first = src.frame(0)?.ok_or("the pattern made no frame")?;
+    Ok((src, first))
+}
+
 fn idle_frame() -> capture::Frame {
     capture::Frame::cpu(
         IDLE_SIZE.0,
@@ -214,6 +225,9 @@ pub fn run() -> Res<()> {
     let start_base = params;
     let mut synthetic = !matches!(*kind.borrow(), source::Source::Capture);
     let mut synthetic_n = 0u64;
+    // The A/B bypass toggle as it was when the screen check-up started (put back when it ends).
+    let mut checkup_bypass: Option<bool> = None;
+    let mut checkup_requested = false;
     // T-54, T-57, HW-3, A23: the hotkey chords, the remembered window rectangle, the GPU choice and the source
     // selection come from the settings file.
     let settings_dir = settings::default_dir();
@@ -1019,6 +1033,48 @@ pub fn run() -> Res<()> {
                         }
                     }
                 }
+                Some(SourceAction::OpenPattern(i)) => {
+                    // A generated test card as the source: like a still image, with the animated one (the moving bar)
+                    // going on producing frames through `kind`.
+                    if let Some(entry) = crate::patterns::PICKER_PATTERNS.get(i) {
+                        match pattern_source(entry.spec) {
+                            Ok((src, f)) => {
+                                *kind.borrow_mut() = src;
+                                synthetic_n = 1;
+                                video = None;
+                                video_pending = None;
+                                still_switch = Some((f, format!("pattern {}", entry.label)));
+                            }
+                            Err(e) => ui.set_picker_message(Some((false, format!("Cannot make the pattern: {e}")))),
+                        }
+                    }
+                }
+                Some(SourceAction::Checkup(i)) => {
+                    // A step of the screen check-up: its test card, shown without the CRT effect (the bypass toggle is
+                    // remembered at the first step and put back at the end).
+                    let step = &crate::checkup::STEPS[i.min(crate::checkup::STEPS.len() - 1)];
+                    if checkup_bypass.is_none() {
+                        checkup_bypass = Some(live.controls.bypass);
+                    }
+                    live.set_bypass(true, &mut renderer);
+                    if let Some(spec) = step.pattern {
+                        match pattern_source(spec) {
+                            Ok((src, f)) => {
+                                *kind.borrow_mut() = src;
+                                synthetic_n = 1;
+                                video = None;
+                                video_pending = None;
+                                still_switch = Some((f, format!("check-up: {}", step.title)));
+                            }
+                            Err(e) => eprintln!("warning: check-up: {e}"),
+                        }
+                    }
+                }
+                Some(SourceAction::CheckupEnd) => {
+                    if let Some(before) = checkup_bypass.take() {
+                        live.set_bypass(before, &mut renderer);
+                    }
+                }
                 Some(SourceAction::OpenVideo(i)) => {
                     if let Some(device) = video_list.get(i).cloned() {
                         // The device opens on its own thread: a card that wakes up slowly, or never answers, must not
@@ -1101,7 +1157,11 @@ pub fn run() -> Res<()> {
                 source_name = Some(label.clone());
                 output::set_title(win.hwnd, &window_title(source_name.as_deref(), None));
                 phase = picker::next(phase, Event::Attached);
-                ui.image_attached();
+                if ui.checkup_open() {
+                    ui.checkup_source_switched();
+                } else {
+                    ui.image_attached();
+                }
                 println!("source: {label}");
             }
             if let Some(h) = attach_request {
@@ -1663,6 +1723,11 @@ pub fn run() -> Res<()> {
             for (m, w, l) in output::take_ui_messages() {
                 ui.handle_win32_message(m, w, l);
             }
+            // `--checkup`: the screen check-up starts as soon as the window list is shown.
+            if args.checkup && !checkup_requested && ui.picker_open() {
+                checkup_requested = true;
+                ui.begin_checkup();
+            }
             // A preset hotkey stepped to another preset: it is the new reference of the menu.
             if live.current_preset() != stepped_preset.as_deref() {
                 stepped_preset = live.current_preset().map(str::to_string);
@@ -1681,6 +1746,24 @@ pub fn run() -> Res<()> {
             ui_state.low_latency = live.low_latency();
             ui_state.keep_awake = live.keep_awake();
             ui_state.compare_preset = live.compare_preset().map(str::to_string);
+            // The screen check-up's facts (refresh rate of the output's monitor, the output size, the mask's pixels per
+            // triad, the host subpixel layout, the look in force).
+            if ui.checkup_open() {
+                ui_state.checkup = crate::checkup::Facts {
+                    refresh_hz: output::refresh_hz(win.hwnd),
+                    output: out_size,
+                    px_per_triad: ui_state.placement.as_ref().map(|p| p.px_per_triad),
+                    host_subpixel: match params.mask_host_subpixel {
+                        crate::params::MASK_HOST_SUBPIXEL_RGB => "rgb",
+                        crate::params::MASK_HOST_SUBPIXEL_BGR => "bgr",
+                        _ => "off",
+                    },
+                    preset: live
+                        .current_preset()
+                        .and_then(|id| live.library().find(id))
+                        .map(|p| p.name.clone()),
+                };
+            }
             ui_state.gamepad = live.gamepad();
             ui_state.gamepad_chord =
                 crate::gamepad::chord_text(crate::gamepad::chord_or_default(live.gamepad_chord()).0);

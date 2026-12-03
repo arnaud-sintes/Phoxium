@@ -223,6 +223,29 @@ impl Live {
         }
     }
 
+    /// The A/B bypass toggle set to `on` (and applied), as if its hotkey had been pressed to get there: for the screen
+    /// check-up, which shows its test cards without the CRT effect and puts the toggle back as it was.
+    pub fn set_bypass(&mut self, on: bool, renderer: &mut gpu::Renderer) {
+        self.controls.bypass = on;
+        self.apply_bypass(self.controls.bypassed(), renderer);
+    }
+
+    /// The A/B bypass on or off for the renderer (every chain slot off, or as it was): what the bypass hotkey does, also
+    /// for the screen check-up, which shows its test cards without the CRT effect.
+    pub fn apply_bypass(&mut self, on: bool, renderer: &mut gpu::Renderer) {
+        let current: Vec<(&'static str, bool)> = renderer
+            .stage_names()
+            .into_iter()
+            .map(|n| (n, renderer.stage_enabled(n).unwrap_or(true)))
+            .collect();
+        for (name, enabled) in controls::bypass_plan(on, &current, &mut self.bypass_saved) {
+            if let Err(e) = renderer.set_stage_enabled(name, enabled) {
+                eprintln!("warning: bypass: {e}");
+            }
+        }
+        println!("{}", controls::bypass_line(on));
+    }
+
     fn run(
         &mut self,
         command: Command,
@@ -233,17 +256,7 @@ impl Live {
     ) {
         match command {
             Command::SetBypass(on) => {
-                let current: Vec<(&'static str, bool)> = renderer
-                    .stage_names()
-                    .into_iter()
-                    .map(|n| (n, renderer.stage_enabled(n).unwrap_or(true)))
-                    .collect();
-                for (name, enabled) in controls::bypass_plan(on, &current, &mut self.bypass_saved) {
-                    if let Err(e) = renderer.set_stage_enabled(name, enabled) {
-                        eprintln!("warning: bypass: {e}");
-                    }
-                }
-                println!("{}", controls::bypass_line(on));
+                self.apply_bypass(on, renderer);
             }
             Command::StepPreset(step) => {
                 match controls::step_preset(&self.library, self.current_preset.as_deref(), step, params) {

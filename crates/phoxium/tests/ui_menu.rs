@@ -768,6 +768,7 @@ fn preview_state() -> UiState {
         tearing: false,
         keep_awake: false,
         compare_preset: None,
+        checkup: Default::default(),
         gamepad: true,
         gamepad_chord: "L3+R3".to_string(),
         low_latency: false,

@@ -7,6 +7,7 @@ pub mod analysis;
 pub mod app;
 pub mod bars;
 pub mod capture;
+pub mod checkup;
 pub mod cli;
 pub mod colour_sets;
 pub mod controls;

@@ -29,6 +29,7 @@
 //! and take it back ([`Ui::take_layout_change`]); parameter edits, the preset, a new preset library and the
 //! adapter choice go back through [`UiOutput`] (T-53, the panels in [`panels`]).
 
+pub mod checkup;
 pub mod files_panel;
 pub mod hotkeys_panel;
 pub mod input;
@@ -112,6 +113,8 @@ pub struct UiState {
     pub keep_awake: bool,
     /// The second preset of the split view (preset B), by id; session only.
     pub compare_preset: Option<String>,
+    /// What Phoxium knows about the screen, for the check-up card (refreshed every frame while it runs).
+    pub checkup: crate::checkup::Facts,
     /// `[global.gamepad] enabled` and the chord in force (`gamepad::chord_text`): the Display and pacing section.
     pub gamepad: bool,
     pub gamepad_chord: String,
@@ -265,6 +268,12 @@ pub enum SourceAction {
     OpenImage,
     /// Use the video capture device number `i` of the picker's list (`Ui::set_video_devices`) as the source.
     OpenVideo(usize),
+    /// Use the test pattern number `i` of `patterns::PICKER_PATTERNS` as the source.
+    OpenPattern(usize),
+    /// The screen check-up is on step `i`: show its test card (if it has one) without the CRT chain.
+    Checkup(usize),
+    /// The screen check-up ended: the chain comes back as it was.
+    CheckupEnd,
     /// Detect the picture area at once (the Source section's Detect now): Auto mode, the hysteresis reset.
     DetectNow,
     /// The picture area mode chosen (Auto, Manual from the limits in force, Whole client area).
@@ -286,6 +295,8 @@ pub enum View {
     Settings,
     /// The window picker (no source, or Change source).
     Picker,
+    /// The screen check-up card (`crate::checkup`, `checkup::build`) over a test card.
+    Checkup,
 }
 
 /// What the user changed through the menu in the frame last drawn ([`Ui::frame`]).
@@ -566,6 +577,8 @@ pub struct Ui {
     /// follows when it goes: [`Ui::gamepad`]).
     pad_picker: crate::gamepad::PickerKeys,
     pad_live: bool,
+    /// The step of the screen check-up while it runs (the view is [`View::Checkup`]).
+    checkup_step: usize,
     /// Dropped last (declared last, and `Drop for Ui` shuts the renderer down before).
     imgui: ImContext,
 }
@@ -709,6 +722,7 @@ impl Ui {
             snap_limits: true,
             pad_picker: Default::default(),
             pad_live: false,
+            checkup_step: 0,
             imgui,
         };
         if let Some(out) = ui.output {
@@ -743,6 +757,7 @@ impl Ui {
                 self.view = View::Settings;
                 self.focus_menu = true;
             }
+            View::Checkup => self.checkup_leave(),
             View::Settings if self.needs_source => self.view = View::Picker,
             View::Settings => self.close(CloseReason::Toggle),
         }
@@ -791,6 +806,15 @@ impl Ui {
         if self.menu.is_open() {
             self.close(CloseReason::Attached);
         }
+    }
+
+    /// A step of the screen check-up changed the source to a test card: as [`Ui::image_attached`] but the card stays
+    /// (the menu mode is not closed).
+    pub fn checkup_source_switched(&mut self) {
+        self.set_source(None);
+        self.needs_source = false;
+        self.picker.attached = true;
+        self.picker.message = None;
     }
 
     /// The source is gone (detached, or given up after the wait): the menu mode cannot close any more and the
@@ -876,6 +900,8 @@ impl Ui {
             A::RefreshPreview => self.out.source = Some(SourceAction::RefreshPreview),
             A::OpenImage => self.out.source = Some(SourceAction::OpenImage),
             A::OpenVideo(i) => self.out.source = Some(SourceAction::OpenVideo(i)),
+            A::OpenPattern(i) => self.out.source = Some(SourceAction::OpenPattern(i)),
+            A::Checkup => self.checkup_start(),
             A::AskAtStart(on) => {
                 self.prefs.ask_at_start = on;
                 self.out.source_prefs = Some(self.prefs);
@@ -911,6 +937,70 @@ impl Ui {
         self.picker.missing_icons()
     }
 
+    // ---- The screen check-up (`crate::checkup`) ----
+
+    /// Starts the screen check-up from the window list: the card over its first test card.
+    fn checkup_start(&mut self) {
+        self.checkup_step = 0;
+        self.view = View::Checkup;
+        self.out.source = Some(SourceAction::Checkup(0));
+    }
+
+    /// Goes to step `step` (clamped); the last step's Next is [`Ui::checkup_leave`].
+    fn checkup_goto(&mut self, step: usize) {
+        let step = step.min(crate::checkup::STEPS.len() - 1);
+        if step != self.checkup_step {
+            self.checkup_step = step;
+            self.out.source = Some(SourceAction::Checkup(step));
+        }
+    }
+
+    /// Ends the check-up: back to the window list, and the application restores the chain.
+    fn checkup_leave(&mut self) {
+        self.view = View::Picker;
+        self.out.source = Some(SourceAction::CheckupEnd);
+    }
+
+    /// One key of the check-up (a virtual-key code, from the keyboard or the gamepad): true when it was used.
+    fn checkup_key(&mut self, vk: usize) -> bool {
+        match vk {
+            0x27 | 0x28 | 0x22 | 0x0D | 0x20 => {
+                if self.checkup_step + 1 == crate::checkup::STEPS.len() {
+                    self.checkup_leave();
+                } else {
+                    self.checkup_goto(self.checkup_step + 1);
+                }
+                true
+            }
+            0x25 | 0x26 | 0x21 | 0x08 => {
+                self.checkup_goto(self.checkup_step.saturating_sub(1));
+                true
+            }
+            0x1B => {
+                self.checkup_leave();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Starts the screen check-up from outside the window list (`--checkup`): as the picker's button does.
+    pub fn begin_checkup(&mut self) {
+        if self.picker_open() {
+            self.checkup_start();
+        }
+    }
+
+    /// Whether the screen check-up is shown.
+    pub fn checkup_open(&self) -> bool {
+        self.menu.is_open() && self.view == View::Checkup
+    }
+
+    /// The step the check-up is on.
+    pub fn checkup_step(&self) -> usize {
+        self.checkup_step
+    }
+
     /// One key of the window list (a virtual-key code, from the keyboard or the gamepad): true when the list used it.
     fn picker_key(&mut self, vk: usize) -> bool {
         let (used, action) = self.picker.on_key(vk);
@@ -936,6 +1026,15 @@ impl Ui {
         match self.view {
             View::Picker => {
                 self.pad_picker_keys(pad, now);
+                if self.pad_live {
+                    self.pad_live = false;
+                    self.pad_keys(&crate::gamepad::Pad::default());
+                }
+            }
+            View::Checkup => {
+                for vk in self.pad_picker.keys(pad, now) {
+                    self.checkup_key(vk);
+                }
                 if self.pad_live {
                     self.pad_live = false;
                     self.pad_keys(&crate::gamepad::Pad::default());
@@ -1040,6 +1139,10 @@ impl Ui {
             } else if msg == input::WM_CHAR && self.picker.on_char(wparam) {
                 return true;
             }
+        }
+        // The check-up's keys: Dear ImGui never sees them.
+        if open && self.view == View::Checkup && msg == input::WM_KEYDOWN && self.checkup_key(wparam) {
+            return true;
         }
         if menu::closes_on_key(open, msg, wparam) {
             // Esc in the settings: as the menu key (back to the picker without a source).
@@ -1421,6 +1524,7 @@ impl UiPass for Ui {
         let open = self.menu.is_open();
         let mut result = None;
         let mut picked = None;
+        let mut checked = None;
         let mut overlay_rect = None;
         let frame = self.imgui.begin_frame();
         let ui = frame.ui();
@@ -1430,7 +1534,9 @@ impl UiPass for Ui {
             let rows = overlay::lines(&self.state);
             overlay_rect = Some(overlay::build(ui, &rows, &self.fonts, display, size));
         }
-        if open && self.view == View::Picker {
+        if open && self.view == View::Checkup {
+            checked = Some(checkup::build(ui, self.checkup_step, &self.state.checkup, &self.fonts));
+        } else if open && self.view == View::Picker {
             picked = Some(picker::build(ui, &mut self.picker, &self.fonts, &self.menu_key));
         } else if open {
             let focus = std::mem::take(&mut self.focus_menu);
@@ -1579,6 +1685,15 @@ impl UiPass for Ui {
                     },
                 });
                 self.copied = Some(text);
+            }
+        }
+        if let Some(r) = checked {
+            self.items = r.items;
+            match r.action {
+                Some(checkup::CheckupAction::Next) => self.checkup_goto(self.checkup_step + 1),
+                Some(checkup::CheckupAction::Back) => self.checkup_goto(self.checkup_step.saturating_sub(1)),
+                Some(checkup::CheckupAction::Leave) => self.checkup_leave(),
+                None => {}
             }
         }
         if let Some(r) = picked {

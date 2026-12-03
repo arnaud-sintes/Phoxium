@@ -94,6 +94,7 @@ Usage: phoxium [options]
                        0 = wait forever
   --exit-on-lost       exit when the captured window closes instead of waiting for it
   --exit-after <secs>  quit after some seconds (for automated tests)
+  --checkup            open the screen check-up (guided test cards) from the window list as soon as it shows
   --compare <preset>   start with the split view of the look in force against this preset (the picture right of
                        the divider is drawn by it); drag the divider with the mouse, Ctrl+Alt+F5 turns it off
   --gamepad-script <steps>
@@ -159,6 +160,8 @@ pub struct Args {
     pub gamepad_script: Option<crate::gamepad::Script>,
     /// `--compare <preset>`: start with the split view of the look in force against this preset (a shipped or user preset id).
     pub compare: Option<String>,
+    /// `--checkup`: start the screen check-up from the window list as soon as it is shown (a diagnostic convenience).
+    pub checkup: bool,
     /// `--allow-multiple`: skip the one-instance guard (see [`crate::instance`]).
     pub allow_multiple: bool,
     /// `--reset-burnin`: the burn-in wear map starts as a new tube (T-43).
@@ -465,6 +468,7 @@ pub fn parse_from(args: impl IntoIterator<Item = String>) -> Res<Args> {
             "--allow-multiple" => a.allow_multiple = true,
             "--exit-after" => a.exit_after = Some(number("--exit-after", &value("--exit-after")?)?),
             "--compare" => a.compare = Some(value("--compare")?),
+            "--checkup" => a.checkup = true,
             "--gamepad-script" => a.gamepad_script = Some(crate::gamepad::Script::parse(&value("--gamepad-script")?)?),
             "--log" => a.log = Some(value("--log")?),
             "--pattern" => a.pattern = Some(value("--pattern")?),
