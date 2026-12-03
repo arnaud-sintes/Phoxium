@@ -1504,7 +1504,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
         let t = load_dir(&root.join("params"), false).unwrap();
         let n = check_presets(&t, &root.join("presets").join("tubes")).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(n, 10);
+        assert_eq!(n, 11);
         // The check names the file and the key.
         let bad = std::env::temp_dir().join(format!("paramgen-presets-{}", std::process::id()));
         fs::create_dir_all(&bad).unwrap();
