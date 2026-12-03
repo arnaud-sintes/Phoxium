@@ -146,3 +146,14 @@ tag = "E"
 source = "TODO item 'Split view, the rest': the second divider, between the look in force and the second preset (preset B) of the split view"
 description = "Where the second divider of the split view is, as a fraction of the picture's width: the picture right of it shows the second preset (chosen in the menu, Presets), the CRT in force is between the two dividers, the source left of the first. 1 = no second preset."
 group = "Output"
+
+[[param]]
+id = "compare_swap"
+stage = "output"
+type = "bool"
+unit = "1"
+default = false
+tag = "E"
+source = "TODO item 'A compare slot': one key that swaps the whole picture between the look in force and the second preset of the split view; a way of looking like the split view, session only"
+description = "Compare slot: show the second preset (chosen in the menu, Presets, Compare with) over the whole picture instead of the look in force. Pressed again, the look in force comes back: a before and after in the same place, whatever the two tubes' sizes."
+group = "Output"

@@ -88,6 +88,8 @@ pub enum Command {
     Snapshot,
     /// Split view on or off (`compare_split`; the owner of the parameters applies it).
     ToggleCompare,
+    /// Compare slot on or off (`compare_swap`; needs a second preset).
+    ToggleSlot,
 }
 
 /// The hold-to-bypass key went up: the chain comes back unless the toggle holds it off. `None` when the key was
@@ -134,6 +136,7 @@ pub fn dispatch(action: Action, controls: &mut Controls, ui: &mut dyn UiHook) ->
         Action::ToggleClickThrough => Some(Command::ToggleClickThrough),
         Action::Snapshot => Some(Command::Snapshot),
         Action::ToggleCompare => Some(Command::ToggleCompare),
+        Action::ToggleSlot => Some(Command::ToggleSlot),
     }
 }
 
@@ -333,7 +336,8 @@ mod tests {
         // Adding an action without a dispatch arm fails to compile; this checks the arms are the intended ones.
         let (mut c, mut ui) = (Controls::default(), NoUi);
         let commands: Vec<_> = Action::ALL.iter().map(|&a| dispatch(a, &mut c, &mut ui)).collect();
-        assert_eq!(commands.iter().filter(|c| c.is_some()).count(), 7, "{commands:?}");
+        assert_eq!(commands.iter().filter(|c| c.is_some()).count(), 8, "{commands:?}");
+        assert_eq!(dispatch(Action::ToggleSlot, &mut c, &mut ui), Some(Command::ToggleSlot));
         assert_eq!(
             dispatch(Action::ToggleCompare, &mut c, &mut ui),
             Some(Command::ToggleCompare)

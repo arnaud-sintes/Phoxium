@@ -281,6 +281,22 @@ impl Live {
                 self.save_window_rect();
             }
             Command::Snapshot => self.snapshot_request = Some(crate::snapshot::Kind::Save),
+            Command::ToggleSlot => {
+                if self.compare_preset.is_none() && !params.compare_swap {
+                    println!("compare slot: choose a second preset first (menu, Preset, Compare with, or --compare)");
+                } else {
+                    params.compare_swap = !params.compare_swap;
+                    renderer.set_params(*params);
+                    println!(
+                        "compare slot: {}",
+                        if params.compare_swap {
+                            "the second preset over the whole picture"
+                        } else {
+                            "the look in force"
+                        }
+                    );
+                }
+            }
             Command::ToggleCompare => {
                 params.compare_split = !params.compare_split;
                 renderer.set_params(*params);

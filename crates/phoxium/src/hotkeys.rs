@@ -252,11 +252,13 @@ pub enum Action {
     HoldBypass,
     /// Split view on or off (`compare_split`): the source left of a divider, the CRT right of it.
     ToggleCompare,
+    /// Compare slot: the second preset over the whole picture, or back to the look in force (`compare_swap`).
+    ToggleSlot,
 }
 
 impl Action {
     /// Every action, in registration order (Quit first: it is the escape path).
-    pub const ALL: [Action; 11] = [
+    pub const ALL: [Action; 12] = [
         Action::Quit,
         Action::ToggleFullscreen,
         Action::ToggleMenu,
@@ -268,6 +270,7 @@ impl Action {
         Action::Snapshot,
         Action::HoldBypass,
         Action::ToggleCompare,
+        Action::ToggleSlot,
     ];
 
     /// The key of the action in `[global.hotkeys]` of `settings.toml`.
@@ -284,6 +287,7 @@ impl Action {
             Action::Snapshot => "snapshot",
             Action::HoldBypass => "hold_bypass",
             Action::ToggleCompare => "toggle_compare",
+            Action::ToggleSlot => "toggle_slot",
         }
     }
 
@@ -305,6 +309,7 @@ impl Action {
             Action::Snapshot => "Ctrl+Alt+F2",
             Action::HoldBypass => "Ctrl+Alt+Insert",
             Action::ToggleCompare => "Ctrl+Alt+F5",
+            Action::ToggleSlot => "Ctrl+Alt+Home",
         }
     }
 
@@ -339,6 +344,7 @@ impl Action {
             Action::Snapshot => &["Ctrl+Alt+Shift+F2"],
             Action::HoldBypass => &["Ctrl+Alt+Shift+Insert"],
             Action::ToggleCompare => &["Ctrl+Alt+Shift+F5"],
+            Action::ToggleSlot => &["Ctrl+Alt+Shift+Home"],
         }
     }
 
@@ -356,6 +362,7 @@ impl Action {
             Action::Snapshot => "snapshot",
             Action::HoldBypass => "hold to bypass",
             Action::ToggleCompare => "split view",
+            Action::ToggleSlot => "compare slot",
         }
     }
 
@@ -1570,26 +1577,38 @@ mod tests {
         let mut fake = Fake::default();
         let mut reg = started(&mut fake);
         assert_eq!(reg.menu_fallback, None, "the default menu key needs no safety chord");
-        let msg = rebind(&mut fake, &mut reg, Action::ToggleOverlay, chord("Ctrl+Alt+Home")).unwrap();
-        assert!(msg.contains("Overlay: Ctrl+Alt+Home"), "{msg}");
-        assert_eq!(reg.bound(Action::ToggleOverlay), Some(chord("Ctrl+Alt+Home")));
+        let msg = rebind(
+            &mut fake,
+            &mut reg,
+            Action::ToggleOverlay,
+            chord("Ctrl+Alt+PrintScreen"),
+        )
+        .unwrap();
+        assert!(msg.contains("Overlay: Ctrl+Alt+PrintScreen"), "{msg}");
+        assert_eq!(reg.bound(Action::ToggleOverlay), Some(chord("Ctrl+Alt+PrintScreen")));
         assert_eq!(
             fake.registered[&Action::ToggleOverlay.hotkey_id()],
-            chord("Ctrl+Alt+Home")
+            chord("Ctrl+Alt+PrintScreen")
         );
         assert!(
             !fake.registered.values().any(|c| *c == chord("Ctrl+Alt+F9")),
             "the old chord is released"
         );
         let text = reg.to_settings();
-        assert_eq!(text["toggle_overlay"], "Ctrl+Alt+Home");
+        assert_eq!(text["toggle_overlay"], "Ctrl+Alt+PrintScreen");
         assert_eq!(text["quit"], "Ctrl+Alt+End");
         // The written text reads back as the same bindings, without a warning.
         let (b, w) = Bindings::from_settings(&text);
         assert!(w.is_empty(), "{w:?}");
-        assert_eq!(b.get(Action::ToggleOverlay), Some(chord("Ctrl+Alt+Home")));
+        assert_eq!(b.get(Action::ToggleOverlay), Some(chord("Ctrl+Alt+PrintScreen")));
         // The same chord again: nothing to do.
-        let msg = rebind(&mut fake, &mut reg, Action::ToggleOverlay, chord("Ctrl+Alt+Home")).unwrap();
+        let msg = rebind(
+            &mut fake,
+            &mut reg,
+            Action::ToggleOverlay,
+            chord("Ctrl+Alt+PrintScreen"),
+        )
+        .unwrap();
         assert!(msg.contains("unchanged"), "{msg}");
     }
 
@@ -1598,10 +1617,18 @@ mod tests {
         let mut fake = Fake::default();
         let mut reg = started(&mut fake);
         fake.owned_elsewhere
-            .insert(chord("Ctrl+Alt+Home"), ERROR_HOTKEY_ALREADY_REGISTERED);
-        let e = rebind(&mut fake, &mut reg, Action::ToggleOverlay, chord("Ctrl+Alt+Home")).unwrap_err();
+            .insert(chord("Ctrl+Alt+PrintScreen"), ERROR_HOTKEY_ALREADY_REGISTERED);
+        let e = rebind(
+            &mut fake,
+            &mut reg,
+            Action::ToggleOverlay,
+            chord("Ctrl+Alt+PrintScreen"),
+        )
+        .unwrap_err();
         assert!(
-            e.contains("Ctrl+Alt+Home cannot be used") && e.contains("1409") && e.contains("Ctrl+Alt+F9 is kept"),
+            e.contains("Ctrl+Alt+PrintScreen cannot be used")
+                && e.contains("1409")
+                && e.contains("Ctrl+Alt+F9 is kept"),
             "{e}"
         );
         assert_eq!(reg.bound(Action::ToggleOverlay), Some(chord("Ctrl+Alt+F9")));
@@ -1644,14 +1671,14 @@ mod tests {
         assert_eq!(reg.to_settings()["quit"], "Ctrl+Shift+F12");
         // Refused by the system: the old chord stays.
         fake.owned_elsewhere
-            .insert(chord("Ctrl+Alt+Home"), ERROR_HOTKEY_ALREADY_REGISTERED);
-        let e = rebind(&mut fake, &mut reg, Action::Quit, chord("Ctrl+Alt+Home")).unwrap_err();
+            .insert(chord("Ctrl+Alt+PrintScreen"), ERROR_HOTKEY_ALREADY_REGISTERED);
+        let e = rebind(&mut fake, &mut reg, Action::Quit, chord("Ctrl+Alt+PrintScreen")).unwrap_err();
         assert!(e.contains("Ctrl+Shift+F12 is kept"), "{e}");
         assert_eq!(reg.bound(Action::Quit), Some(chord("Ctrl+Shift+F12")));
         // The old chord is taken by another program in between: Quit goes to its default.
         fake.owned_elsewhere
             .insert(chord("Ctrl+Shift+F12"), ERROR_HOTKEY_ALREADY_REGISTERED);
-        let e = rebind(&mut fake, &mut reg, Action::Quit, chord("Ctrl+Alt+Home")).unwrap_err();
+        let e = rebind(&mut fake, &mut reg, Action::Quit, chord("Ctrl+Alt+PrintScreen")).unwrap_err();
         assert!(e.contains("Quit is on Ctrl+Alt+End now"), "{e}");
         assert_eq!(reg.bound(Action::Quit), Some(chord("Ctrl+Alt+End")));
         assert_eq!(fake.registered[&Action::Quit.hotkey_id()], chord("Ctrl+Alt+End"));
@@ -1703,7 +1730,13 @@ mod tests {
         rebind(&mut fake, &mut reg, Action::ToggleMenu, chord("Ctrl+Alt+M")).unwrap();
         rebind(&mut fake, &mut reg, Action::NextPreset, chord("Ctrl+Alt+N")).unwrap();
         // Quit on the overlay's default and the overlay elsewhere: the reset sorts it out.
-        rebind(&mut fake, &mut reg, Action::ToggleOverlay, chord("Ctrl+Alt+Home")).unwrap();
+        rebind(
+            &mut fake,
+            &mut reg,
+            Action::ToggleOverlay,
+            chord("Ctrl+Alt+PrintScreen"),
+        )
+        .unwrap();
         rebind(&mut fake, &mut reg, Action::Quit, chord("Ctrl+Alt+F9")).unwrap();
         assert!(reg.menu_fallback.is_some());
         let problems = reset_all(&mut fake, &mut reg);

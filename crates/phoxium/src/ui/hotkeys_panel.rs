@@ -137,6 +137,7 @@ fn label(a: Action) -> &'static str {
         Action::ToggleClickThrough => "Click-through",
         Action::Snapshot => "Snapshot (save PNG)",
         Action::ToggleCompare => "Split view (source and CRT)",
+        Action::ToggleSlot => "Compare slot (second preset)",
         Action::HoldBypass => "Hold to bypass (A/B)",
     }
 }
@@ -221,7 +222,7 @@ pub fn rows(ui: &Frame, fonts: &Fonts, m: &mut HotkeyModel, r: &mut MenuResult) 
         if ui.is_item_hovered() {
             theme::tooltip(
                 ui,
-                "Click, then press the new keys (for example Ctrl+Alt+Home or F9). Only F1 to F24 work without Ctrl, \
+                "Click, then press the new keys (for example Ctrl+Alt+PrintScreen or F9). Only F1 to F24 work without Ctrl, \
                  Alt or Win. The hotkey is global: other programs no longer get these keys while Phoxium runs. \
                  Ctrl+Alt with a letter or a digit also fires on AltGr on many keyboard layouts: prefer a function \
                  key or a navigation key.",

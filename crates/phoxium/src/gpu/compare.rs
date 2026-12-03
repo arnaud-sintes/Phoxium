@@ -24,10 +24,15 @@ pub(super) struct CompareB {
     format: vk::Format,
 }
 
-/// The columns of the target the second preset covers (`from_x` on) for the main frame's `params`, `None` when there is
+/// The columns of the target the second preset covers (`from_x` on) for the main frame's `params` (all of them in the compare slot,
+/// `compare_swap`), `None` when there is
 /// no second preset in this frame (the split view off, a turned tube, or the second divider at the right edge). They
 /// start two pixels past the divider, which `encode` draws.
 pub(super) fn from_x(view: View, settings: &Settings, params: &Params, extent: vk::Extent2D) -> Option<u32> {
+    // The compare slot (`compare_swap`): the second preset over the whole picture.
+    if params.compare_swap {
+        return Some(0);
+    }
     if !params.compare_split
         || params.source_rotation != crate::params::SOURCE_ROTATION_OFF
         || params.compare_position_b.is_nan()

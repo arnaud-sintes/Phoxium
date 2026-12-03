@@ -404,15 +404,15 @@ fn hotkeys_are_rebound_from_the_menu() {
 
     // Quit can be rebound like the others (review D-01).
     rig.click("hotkey:quit:change");
-    rig.ctrl_alt(0x24); // Home
+    rig.ctrl_alt(0x2C); // PrintScreen
     assert!(apply(&mut rig, &mut reg, &mut system).unwrap().is_ok());
-    assert_eq!(reg.bound(Action::Quit), Some(chord("Ctrl+Alt+Home")));
-    assert_eq!(reg.to_settings()["quit"], "Ctrl+Alt+Home");
+    assert_eq!(reg.bound(Action::Quit), Some(chord("Ctrl+Alt+PrintScreen")));
+    assert_eq!(reg.to_settings()["quit"], "Ctrl+Alt+PrintScreen");
 
     // A registered hotkey arriving while waiting is the chord (our own keys never come as key messages)...
     rig.click("hotkey:next_preset:change");
     assert!(
-        !rig.ui.capture_chord(Action::Quit, chord("Ctrl+Alt+Home")),
+        !rig.ui.capture_chord(Action::Quit, chord("Ctrl+Alt+PrintScreen")),
         "Quit always runs"
     );
     assert!(rig.ui.capture_chord(Action::ToggleOverlay, chord("Ctrl+Alt+F9")));

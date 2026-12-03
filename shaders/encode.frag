@@ -121,7 +121,7 @@ void main() {
     // (decode keeps the source codes with the identity transfer: the codes the source would show on this display),
     // no beam, mask, glow, exposure or colour matrix; outside the raster the surround colour. A divider is two pixels
     // of panel white (none at the left edge, none at the right one). Not on a turned tube (TATE).
-    if (params.compare_split && params.source_rotation == SOURCE_ROTATION_OFF) {
+    if (params.compare_split && !params.compare_swap && params.source_rotation == SOURCE_ROTATION_OFF) {
         vec4 raster_rect = vec4(r.xy + vec2(frame.raster_margin), r.zw - vec2(frame.raster_margin));
         float raster_w = raster_rect.z - raster_rect.x;
         float split_x = floor(raster_rect.x + params.compare_position * raster_w + 0.5);

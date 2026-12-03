@@ -44,6 +44,7 @@ pub const DEFAULT_HOTKEYS: &[(&str, &str)] = &[
     ("snapshot", "Ctrl+Alt+F2"),
     ("hold_bypass", "Ctrl+Alt+Insert"),
     ("toggle_compare", "Ctrl+Alt+F5"),
+    ("toggle_slot", "Ctrl+Alt+Home"),
 ];
 
 /// The generation of the default hotkeys a file was written with (`[global] hotkey_defaults`): 1 (the key is

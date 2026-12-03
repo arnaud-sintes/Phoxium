@@ -39,6 +39,7 @@ That is all: no command line is needed. The whole-number upscale of the game and
 | Click-through on / off | `Ctrl+Alt+F6` |
 | Save a snapshot of the picture | `Ctrl+Alt+F2` |
 | Split view: the source, the CRT and a second preset (menu, Preset, Compare with) side by side, dividers dragged with the mouse | `Ctrl+Alt+F5` |
+| Compare slot: the second preset over the whole picture, and back | `Ctrl+Alt+Home` |
 
 - Once a window is captured, the output never takes the keyboard focus from it, except while the settings menu is open (it gives the focus back when it closes).
 - These keys are **global**: while Phoxium runs, F10 and F11 reach no other program, the game included. Every key, Quit included, can be changed in the menu (GPU and system, Hotkeys).

@@ -147,7 +147,7 @@ pub fn chord_or_default(text: &str) -> (u16, Option<String>) {
 }
 
 /// The shortcuts while the chord is held: a button pressed, the action it runs.
-pub const SHORTCUTS: [(u16, Action); 8] = [
+pub const SHORTCUTS: [(u16, Action); 9] = [
     (btn::RIGHT, Action::NextPreset),
     (btn::LEFT, Action::PreviousPreset),
     (btn::UP, Action::ToggleBypass),
@@ -155,6 +155,7 @@ pub const SHORTCUTS: [(u16, Action); 8] = [
     (btn::A, Action::Snapshot),
     (btn::B, Action::ToggleFullscreen),
     (btn::X, Action::ToggleCompare),
+    (btn::Y, Action::ToggleSlot),
     (btn::START, Action::Quit),
 ];
 

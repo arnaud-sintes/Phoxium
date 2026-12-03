@@ -119,7 +119,12 @@ pub fn for_source(p: &Params, drop: u32, px_per_source_px: f64) -> (Params, bool
 /// The split view's parameters (`compare_split`, `compare_position`): a way to look at the tube, not a property of it,
 /// so a preset change keeps them ([`keep`]) and they are never written to the settings file ([`crate::settings::record_edit`]):
 /// every session starts with the plain CRT picture.
-pub const SESSION_PARAM_IDS: [&str; 3] = ["compare_split", "compare_position", "compare_position_b"];
+pub const SESSION_PARAM_IDS: [&str; 4] = [
+    "compare_split",
+    "compare_position",
+    "compare_position_b",
+    "compare_swap",
+];
 
 /// The parameter ids of the machine settings: the quality ones, the host display's subpixel layout
 /// (`mask_host_subpixel`) and the motion clarity ones (`scan_*`: they describe the screen's refresh and the viewer's
@@ -149,6 +154,7 @@ pub fn keep(new: &mut Params, old: &Params) {
     new.compare_split = old.compare_split;
     new.compare_position = old.compare_position;
     new.compare_position_b = old.compare_position_b;
+    new.compare_swap = old.compare_swap;
 }
 
 /// Amplifier sub-samples per source pixel (`FrameConstants::amp_k`) for the tier: `amp_samples` (at least 1) in

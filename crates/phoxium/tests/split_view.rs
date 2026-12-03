@@ -246,3 +246,57 @@ fn a_second_preset_fills_the_right_of_the_second_divider() {
     drop(gpu);
     common::assert_no_validation_messages(&counter);
 }
+
+/// The compare slot (`compare_swap`): with a second preset set, the whole picture (the surround included) is what that
+/// preset draws alone, whether or not the split view is on; with the flag clear it is the look in force again; and
+/// without a second preset the flag changes nothing.
+#[test]
+fn the_compare_slot_shows_the_second_preset_over_the_whole_picture() {
+    let Some(mut gpu) = common::gpu_or_skip("the_compare_slot_shows_the_second_preset_over_the_whole_picture") else {
+        return;
+    };
+    let bgra = generate(&Pattern::Ramp, NATIVE.0, NATIVE.1, 0);
+    let steady = |id: &str| {
+        let mut p = resolve_preset_in(id, None).expect("shipped preset").0.params();
+        p.phosphor_persistence = false;
+        p.output_dither = phoxium::params::OUTPUT_DITHER_OFF;
+        p
+    };
+    let render = |gpu: &mut phoxium::gpu::Headless, p: &Params| {
+        gpu.render(
+            Some(SourceFrame {
+                width: NATIVE.0,
+                height: NATIVE.1,
+                bgra: &bgra,
+            }),
+            View::full(NATIVE.0, NATIVE.1),
+            &Settings::default(),
+            p,
+            TARGET,
+            TargetFormat::Bgra8Unorm,
+        )
+        .expect("render")
+        .output
+    };
+    let (a, b) = (steady("pvm-20m4u"), steady("slot-tv-26in"));
+    let alone_a = render(&mut gpu, &a);
+    let alone_b = render(&mut gpu, &b);
+    // No second preset: the flag changes nothing.
+    let mut swapped = a;
+    swapped.compare_swap = true;
+    assert_eq!(render(&mut gpu, &swapped), alone_a, "no second preset");
+    gpu.set_compare_b(Some(b));
+    // Swapped, the split view off.
+    assert_eq!(render(&mut gpu, &swapped), alone_b, "the whole picture is preset B");
+    // Swapped, the split view on: the dividers are not drawn either.
+    let mut both = swapped;
+    both.compare_split = true;
+    both.compare_position = 0.3;
+    both.compare_position_b = 0.6;
+    assert_eq!(render(&mut gpu, &both), alone_b, "swapped with the split view on");
+    // Back: the look in force.
+    assert_eq!(render(&mut gpu, &a), alone_a, "the look in force again");
+    let counter = gpu.validation_counter();
+    drop(gpu);
+    common::assert_no_validation_messages(&counter);
+}
