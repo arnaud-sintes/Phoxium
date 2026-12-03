@@ -22,6 +22,9 @@ pub struct Cell {
     /// Three vertical stripes (red, green, blue, from left to right) instead of one opening: each channel is lit only
     /// through its own stripe.
     pub stripes: bool,
+    /// Extra blur of the stripes' edges along the row, in cell units (0 = razor sharp; only with `stripes`): the box
+    /// along x is widened to `sqrt(dx^2 + softness^2 + stripe_softness^2)`.
+    pub stripe_softness: f64,
 }
 
 /// Length of the part of `[a, b]` inside the periodic pattern of period 1 whose open interval is `[lo, hi]` within
@@ -63,7 +66,8 @@ impl Cell {
             // Stripe c lies in [c / 3, (c + 1) / 3) and its opening is `side` of that third, centred in it.
             let c = channel.min(2) as f64;
             let (lo, hi) = ((c + 0.5 - 0.5 * side) / 3.0, (c + 0.5 + 0.5 * side) / 3.0);
-            axis_coverage(fx, wx, lo, hi) / (side / 3.0)
+            let wsx = (wx * wx + self.stripe_softness * self.stripe_softness).sqrt();
+            axis_coverage(fx, wsx, lo, hi) / (side / 3.0)
         } else {
             axis_coverage(fx, wx, 0.5 - 0.5 * side, 0.5 + 0.5 * side) / side
         };
@@ -131,6 +135,7 @@ mod tests {
         aperture: 0.8,
         softness: 0.0,
         stripes: false,
+        stripe_softness: 0.0,
     };
 
     /// The mean of the coverage over a whole cell is 1, for every aperture, softness, stripe setting and channel, and
@@ -139,11 +144,12 @@ mod tests {
     fn a_cell_keeps_its_light_on_average() {
         for aperture in [0.3, 0.6, 0.8, 1.0] {
             for softness in [0.0, 0.1, 0.3] {
-                for stripes in [false, true] {
+                for (stripes, stripe_softness) in [(false, 0.0), (true, 0.0), (true, 0.12)] {
                     let cell = Cell {
                         aperture,
                         softness,
                         stripes,
+                        stripe_softness,
                     };
                     for channel in 0..3 {
                         for d in [0.05, 0.25, 1.0, 3.0] {
@@ -208,6 +214,7 @@ mod tests {
             aperture: 0.8,
             softness: 0.0,
             stripes: true,
+            stripe_softness: 0.0,
         };
         for channel in 0..3 {
             for stripe in 0..3 {
@@ -220,6 +227,53 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The stripe softness blurs the stripes along the row only: the centre of a stripe gets dimmer, its neighbour's
+    /// stripe gets some light (the crosstalk), the rows (y) and a cell without stripes are untouched, and 0 changes
+    /// nothing.
+    #[test]
+    fn the_stripe_softness_blurs_the_stripes_along_the_row() {
+        let sharp = Cell {
+            aperture: 0.72,
+            softness: 0.05,
+            stripes: true,
+            stripe_softness: 0.0,
+        };
+        let soft = Cell {
+            stripe_softness: 0.12,
+            ..sharp
+        };
+        // The red stripe is open on [0.025, 0.308] (centre 1/6, a third of a cell, 0.72 of it open). A small host pixel
+        // just inside its edge loses light, one just outside gets some (the crosstalk), the centre is flat either way.
+        let red = |c: &Cell, x: f64| c.coverage(0, x, 0.5, 0.01, 0.01);
+        assert!(red(&soft, 0.29) < red(&sharp, 0.29), "the edge is dimmer");
+        assert!(red(&soft, 0.36) > red(&sharp, 0.36), "some light leaks past the edge");
+        assert_eq!(red(&sharp, 0.36), 0.0);
+        assert!(
+            close(red(&soft, 1.0 / 6.0), red(&sharp, 1.0 / 6.0), 1e-9),
+            "the flat top is the same"
+        );
+        // The rows: unchanged by the stripe softness.
+        let (y_sharp, y_soft) = (
+            sharp.coverage(1, 0.5, 0.1, 0.3, 0.2) / sharp.coverage(1, 0.5, 0.5, 0.3, 0.2),
+            soft.coverage(1, 0.5, 0.1, 0.3, 0.2) / soft.coverage(1, 0.5, 0.5, 0.3, 0.2),
+        );
+        assert!(y_sharp > 0.1 && y_sharp < 0.9, "a real ratio: {y_sharp}");
+        assert!(
+            close(y_sharp, y_soft, 1e-9),
+            "the ratio along y is the same: {y_sharp} {y_soft}"
+        );
+        // Without stripes the value is not read.
+        let plain = Cell {
+            stripes: false,
+            ..sharp
+        };
+        let plain_soft = Cell { stripes: false, ..soft };
+        assert_eq!(
+            plain.coverage(0, 0.3, 0.4, 0.2, 0.2),
+            plain_soft.coverage(0, 0.3, 0.4, 0.2, 0.2)
+        );
     }
 
     /// The black level lifts the darkest pixel, white stays white, and a flat field keeps its mean.

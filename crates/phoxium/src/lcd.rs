@@ -8,7 +8,7 @@
 //! the picture (the phosphor and optics slots still run if they are on: leave them off for a handheld).
 //!
 //! [`render_params`] resolves the handheld **model** into the panel parameters the chain reads: for `custom` the
-//! parameters are used as they are; for a named handheld the aperture, edge softness, subpixel layout, contrast, white level and
+//! parameters are used as they are; for a named handheld the aperture, edge softness, subpixel layout, stripe softness, contrast, white level and
 //! response come from [`MODELS`]. **Every number there is an estimate for the class of panel, not a measurement** (no
 //! datasheet was used): they are chosen to give the look people know and are meant to be changed in `custom`.
 
@@ -26,6 +26,8 @@ pub struct Model {
     pub aperture: f32,
     pub edge_softness: f32,
     pub subpixel: u32,
+    /// The blur of the stripes' edges along the row, in cell sizes (read with the stripes only).
+    pub stripe_softness: f32,
     pub contrast: f32,
     /// The panel's white as a share of the output's white (a reflective panel is dim).
     pub white: f32,
@@ -43,6 +45,7 @@ pub const MODELS: [Model; 4] = [
         aperture: 0.80,
         edge_softness: 0.08,
         subpixel: LCD_SUBPIXEL_OFF,
+        stripe_softness: 0.0,
         contrast: 6.0,
         white: 0.45,
         response_rise_ms: 70.0,
@@ -55,6 +58,7 @@ pub const MODELS: [Model; 4] = [
         aperture: 0.82,
         edge_softness: 0.06,
         subpixel: LCD_SUBPIXEL_OFF,
+        stripe_softness: 0.0,
         contrast: 14.0,
         white: 0.55,
         response_rise_ms: 45.0,
@@ -67,6 +71,7 @@ pub const MODELS: [Model; 4] = [
         aperture: 0.72,
         edge_softness: 0.06,
         subpixel: LCD_SUBPIXEL_RGB,
+        stripe_softness: 0.20,
         contrast: 9.0,
         white: 0.55,
         response_rise_ms: 30.0,
@@ -79,6 +84,7 @@ pub const MODELS: [Model; 4] = [
         aperture: 0.68,
         edge_softness: 0.05,
         subpixel: LCD_SUBPIXEL_RGB,
+        stripe_softness: 0.18,
         contrast: 14.0,
         white: 0.55,
         response_rise_ms: 24.0,
@@ -93,10 +99,11 @@ pub fn model(id: u32) -> Option<&'static Model> {
 }
 
 /// The ids of the rows a named handheld sets.
-pub const MODEL_ROWS: [&str; 7] = [
+pub const MODEL_ROWS: [&str; 8] = [
     "lcd_aperture",
     "lcd_edge_softness",
     "lcd_subpixel",
+    "lcd_stripe_softness",
     "lcd_contrast",
     "lcd_white",
     "lcd_response_rise_ms",
@@ -109,6 +116,7 @@ pub fn load_model(p: &mut Params) {
         p.lcd_aperture = m.aperture;
         p.lcd_edge_softness = m.edge_softness;
         p.lcd_subpixel = m.subpixel;
+        p.lcd_stripe_softness = m.stripe_softness;
         p.lcd_contrast = m.contrast;
         p.lcd_white = m.white;
         p.lcd_response_rise_ms = m.response_rise_ms;
@@ -178,6 +186,7 @@ mod tests {
                 lcd_aperture: 0.5,
                 lcd_contrast: 3.0,
                 lcd_subpixel: base.lcd_subpixel,
+                lcd_stripe_softness: base.lcd_stripe_softness,
                 lcd_edge_softness: base.lcd_edge_softness,
                 lcd_response_rise_ms: base.lcd_response_rise_ms,
                 lcd_response_fall_ms: base.lcd_response_fall_ms,
@@ -198,6 +207,7 @@ mod tests {
             for (id, v) in [
                 ("lcd_aperture", m.aperture),
                 ("lcd_edge_softness", m.edge_softness),
+                ("lcd_stripe_softness", m.stripe_softness),
                 ("lcd_contrast", m.contrast),
                 ("lcd_white", m.white),
                 ("lcd_response_rise_ms", m.response_rise_ms),

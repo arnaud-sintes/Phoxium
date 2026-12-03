@@ -7,6 +7,16 @@ Every change goes under `## [Unreleased]` as it is made. Publishing renames that
 
 ## [Unreleased]
 
+## [0.13.3] - 2026-12-03
+
+### Added
+
+- **Soft colour stripes for the handheld LCD** (`lcd_stripe_softness`, 0 to 0.4 cell sizes, 0 by default; Handheld LCD panel, advanced; owner review of the Game Boy Color and Advance gallery pictures, 2026-12-03): the RGB stripes of the Color and Advance models were razor sharp, which looks like a harsh comb in a still at about five screen pixels a cell (the gallery had them switched off for that reason). The new row blurs the stripes' edges along the row only (the box along x is widened to `sqrt(dx² + edge² + stripe²)`, the cell keeps its mean light), so a stripe's light leaks a little into its neighbours as through a real panel's cover glass and film. The Color model sets 0.20 and the Advance 0.18 (estimates, tagged E; DMG and Pocket have no stripes and 0); the new row belongs to the rows a model loads and detaches (`lcd::MODEL_ROWS`). Oracle `crt_model::lcd::Cell::stripe_softness` (the mean over a cell is still 1; the blur is along the row only; the edge is dimmer, the neighbour lit), `tests/stage_lcd.rs` (GPU against the oracle, six panels), REFERENCE.md "Handheld LCD". The stripes stay visible up close: it softens them, it does not remove them. Not checked against a real panel.
+
+### Changed
+
+- **Showcase Gallery:** every picture now carries a general brightness and contrast (`output_brightness`, `output_contrast`: the tube pictures -0.02 and 1.08, the handheld ones their own values), and the Game Boy Color and Advance pictures show the stripes (named models `gbc` and `gba`) instead of a plain grid. The page and the render commands are not part of the release zip.
+
 ## [0.13.2] - 2026-12-03
 
 ### Changed

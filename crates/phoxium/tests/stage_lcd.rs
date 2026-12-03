@@ -75,6 +75,7 @@ fn cell_of(p: &Params) -> Cell {
         aperture: f64::from(p.lcd_aperture),
         softness: f64::from(p.lcd_edge_softness),
         stripes: p.lcd_subpixel == LCD_SUBPIXEL_RGB,
+        stripe_softness: f64::from(p.lcd_stripe_softness),
     }
 }
 
@@ -146,15 +147,24 @@ fn the_panel_matches_the_oracle() {
     gpu.enable_only(&["lcd"]).expect("only lcd");
     let img = tube_image(1.0);
     // No stripes, then stripes; two apertures and a soft and a sharp edge.
-    for (subpixel, aperture, softness, what) in [
-        (LCD_SUBPIXEL_OFF, 0.7, 0.05, "grid, 0.7"),
-        (LCD_SUBPIXEL_OFF, 1.0, 0.0, "no grid, sharp"),
-        (LCD_SUBPIXEL_RGB, 0.7, 0.05, "stripes, 0.7"),
-        (LCD_SUBPIXEL_RGB, 0.5, 0.2, "stripes, 0.5, soft"),
+    for (subpixel, aperture, softness, stripe_softness, what) in [
+        (LCD_SUBPIXEL_OFF, 0.7, 0.05, 0.0, "grid, 0.7"),
+        (LCD_SUBPIXEL_OFF, 1.0, 0.0, 0.0, "no grid, sharp"),
+        (LCD_SUBPIXEL_RGB, 0.7, 0.05, 0.0, "stripes, 0.7"),
+        (LCD_SUBPIXEL_RGB, 0.5, 0.2, 0.0, "stripes, 0.5, soft"),
+        (LCD_SUBPIXEL_RGB, 0.72, 0.06, 0.12, "stripes, soft stripes"),
+        (
+            LCD_SUBPIXEL_OFF,
+            0.7,
+            0.05,
+            0.3,
+            "no stripes: the stripe softness is not read",
+        ),
     ] {
         let p = Params {
             lcd_aperture: aperture,
             lcd_edge_softness: softness,
+            lcd_stripe_softness: stripe_softness,
             ..panel(subpixel)
         };
         let out = run(&mut gpu, &img, &p, 16.7);

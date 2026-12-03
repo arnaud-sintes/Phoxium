@@ -86,6 +86,23 @@ group = "Handheld LCD"
 advanced = true
 
 [[param]]
+id = "lcd_stripe_softness"
+stage = "lcd"
+type = "f32"
+unit = "1"
+default = 0.0
+min = 0.0
+max = 0.4
+hard_min = 0.0
+hard_max = 1.0
+hard_why = "a width in cell sizes: more than a whole cell and the three stripes are one blur"
+tag = "E"
+source = "Owner review of the Game Boy Color and Advance gallery pictures, 2026-12-03: at about 5 screen pixels a cell the razor-sharp stripes look harsh next to a real panel, whose stripes are blurred by the cover glass, the film and the eye's own point spread; the width, in cell sizes, spreads the stripes' edges along the stripes' axis only (estimate)"
+description = "How soft the edges of the colour stripes are, in cell sizes, along the row only (the opening's other edges keep the edge softness): 0 razor sharp stripes, 0.1 a third of a stripe's width of blur, 0.3 about one stripe. Only used with the RGB stripes. A little softness stops the stripes from looking like a harsh comb when a cell is only a few screen pixels wide."
+group = "Handheld LCD"
+advanced = true
+
+[[param]]
 id = "lcd_contrast"
 stage = "lcd"
 type = "f32"

@@ -67,10 +67,12 @@ void main() {
         float cy = axis_coverage(u.y, w.y, 0.5 - 0.5 * side, 0.5 + 0.5 * side) / side;
         vec3 cx;
         if (params.lcd_subpixel == LCD_SUBPIXEL_RGB) {
+            // The stripes' own softness widens the box along the row only (same variance rule as the edge softness).
+            float wsx = sqrt(w.x * w.x + params.lcd_stripe_softness * params.lcd_stripe_softness);
             for (int c = 0; c < 3; c++) {
                 float lo = (float(c) + 0.5 - 0.5 * side) / 3.0;
                 float hi = (float(c) + 0.5 + 0.5 * side) / 3.0;
-                cx[c] = axis_coverage(u.x, w.x, lo, hi) / (side / 3.0);
+                cx[c] = axis_coverage(u.x, wsx, lo, hi) / (side / 3.0);
             }
         } else {
             cx = vec3(axis_coverage(u.x, w.x, 0.5 - 0.5 * side, 0.5 + 0.5 * side) / side);
