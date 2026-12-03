@@ -7,6 +7,10 @@ Every change goes under `## [Unreleased]` as it is made. Publishing renames that
 
 ## [Unreleased]
 
+### Fixed
+
+- **`scripts/release.ps1` read `CHANGELOG.md` as ANSI**, so a non-ASCII character in the notes (the `²` of the 0.13.3 entry) reached the GitHub release as `Â²`. It now reads the file as UTF-8. The 0.13.3 notes were corrected by hand on GitHub before they were published.
+
 ## [0.13.3] - 2026-12-03
 
 ### Added
