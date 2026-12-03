@@ -7,6 +7,16 @@ Every change goes under `## [Unreleased]` as it is made. Publishing renames that
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-03
+
+### Changed
+
+- **Handheld LCD models are editable** (owner report, 2026-12-03: with a named handheld the rows stayed active in the menu but nothing happened when they changed, only `custom` read them): choosing a model now loads its values (aperture, edge softness, stripes, contrast, white level, response) into the rows, and changing any of them turns the model into `custom`, keeping the other values and the edit (`lcd::load_model`, `before_edit`, `after_edit`, called by the menu's rows). From a settings file or `--set`, a named model with the panel on still renders its own values (`lcd::render_params`). `tests/lcd_keep_tube.rs`.
+
+### Added
+
+- **The handheld panel as an additional step of the CRT chain** (`lcd_keep_tube`, off by default; Handheld LCD panel; owner request, 2026-12-03): with it on, the beam is not replaced: the tube draws its own picture and the panel's grid, stripes, black level and lag are laid over it. The chain slot `screen` runs normally, `lcd` follows it. `tests/lcd_keep_tube.rs` (through the whole chain: differs from the bare tube and from the replacement, the mean light stays near the tube's: 1.16 on a ramp), REFERENCE.md "Handheld LCD". A stylised look, not checked against anything real. The showcase Gallery has a 39th picture for it (Handheld LCD over the tube).
+
 ## [0.13.1] - 2026-12-03
 
 ### Fixed

@@ -168,7 +168,7 @@ pub fn keep(new: &mut Params, old: &Params) {
 /// The renderer then limits the result to what the GPU can allocate, in every tier ([`clamp_amp_k`], R-02).
 pub fn amp_k(p: &Params, px_per_source_px: f64) -> i32 {
     // The LCD panel (`lcd_enable`) takes one amplifier sample per source pixel: the cell is the pixel.
-    if p.lcd_enable {
+    if p.lcd_enable && !p.lcd_keep_tube {
         return 1;
     }
     let k = p.amp_samples.max(1);

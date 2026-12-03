@@ -519,6 +519,42 @@ fn a_typed_glow_weight_is_clamped_to_its_slider() {
     rig.finish();
 }
 
+/// With a named handheld the panel rows hold its values; moving one turns the model into custom, keeping the others
+/// (the menu used to leave the rows active while the model ignored them).
+#[test]
+fn editing_a_handheld_row_turns_the_model_into_custom() {
+    let _g = lock();
+    let Some(mut rig) = Rig::with_config(
+        "editing_a_handheld_row_turns_the_model_into_custom",
+        1280,
+        1240,
+        tall_config(),
+    ) else {
+        return;
+    };
+    let dmg = phoxium::lcd::model(phoxium::params::LCD_MODEL_DMG).unwrap();
+    rig.state.params = Params::default();
+    assert_eq!(
+        rig.state.params.lcd_model,
+        phoxium::params::LCD_MODEL_DMG,
+        "the default model"
+    );
+    rig.open_menu();
+    rig.click_item("header:Output and headroom");
+    rig.click_item("header:Handheld LCD");
+    rig.drag(rig.item("widget:lcd_white"), 0.5, 0.95);
+    let p = rig.state.params;
+    assert_eq!(
+        p.lcd_model,
+        phoxium::params::LCD_MODEL_CUSTOM,
+        "the model is custom now"
+    );
+    assert!(p.lcd_white > dmg.white, "the slider moved: {}", p.lcd_white);
+    assert_eq!(p.lcd_aperture, dmg.aperture, "the other rows keep the model's values");
+    assert_eq!(p.lcd_contrast, dmg.contrast);
+    rig.finish();
+}
+
 #[test]
 fn preset_selector_applies_the_preset() {
     let _g = lock();

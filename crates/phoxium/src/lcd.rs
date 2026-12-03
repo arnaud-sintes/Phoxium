@@ -92,14 +92,20 @@ pub fn model(id: u32) -> Option<&'static Model> {
     MODELS.iter().find(|m| m.id == id)
 }
 
-/// The parameters the chain renders with: `params` as they are (bit for bit) unless the panel is on with a named
-/// handheld, whose values replace the panel rows. Not an exact identity for the tube, which the panel does not touch.
-pub fn render_params(params: &Params) -> Params {
-    let mut p = *params;
-    if !params.lcd_enable || params.lcd_model == LCD_MODEL_CUSTOM {
-        return p;
-    }
-    if let Some(m) = model(params.lcd_model) {
+/// The ids of the rows a named handheld sets.
+pub const MODEL_ROWS: [&str; 7] = [
+    "lcd_aperture",
+    "lcd_edge_softness",
+    "lcd_subpixel",
+    "lcd_contrast",
+    "lcd_white",
+    "lcd_response_rise_ms",
+    "lcd_response_fall_ms",
+];
+
+/// Writes the values of the named handheld `lcd_model` into the panel rows (nothing for `custom`).
+pub fn load_model(p: &mut Params) {
+    if let Some(m) = model(p.lcd_model) {
         p.lcd_aperture = m.aperture;
         p.lcd_edge_softness = m.edge_softness;
         p.lcd_subpixel = m.subpixel;
@@ -107,6 +113,32 @@ pub fn render_params(params: &Params) -> Params {
         p.lcd_white = m.white;
         p.lcd_response_rise_ms = m.response_rise_ms;
         p.lcd_response_fall_ms = m.response_fall_ms;
+    }
+}
+
+/// Menu hook, before a row `id` is edited: with a named handheld in force the rows hold its values (the menu loads
+/// them, [`load_model`]); editing one of them turns the model into `custom`, which keeps those values and the edit.
+pub fn before_edit(p: &mut Params, id: &str) {
+    if MODEL_ROWS.contains(&id) && model(p.lcd_model).is_some() {
+        load_model(p);
+        p.lcd_model = LCD_MODEL_CUSTOM;
+    }
+}
+
+/// Menu hook, after a row `id` was edited: choosing a named handheld loads its values into the rows.
+pub fn after_edit(p: &mut Params, id: &str) {
+    if id == "lcd_model" {
+        load_model(p);
+    }
+}
+
+/// The parameters the chain renders with: `params` as they are (bit for bit) unless the panel is on with a named
+/// handheld, whose values replace the panel rows (the same values the menu shows in them). Not an exact identity
+/// for the tube, which the panel does not touch.
+pub fn render_params(params: &Params) -> Params {
+    let mut p = *params;
+    if params.lcd_enable {
+        load_model(&mut p);
     }
     p
 }

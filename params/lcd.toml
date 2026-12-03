@@ -13,7 +13,7 @@ unit = "1"
 default = false
 tag = "E"
 source = "TODO item 'A handheld LCD look' (three commenters, r/crtgaming 2026-12-01: GBC-style games 'should have an LCD filter, not a CRT one'; ShaderGlass has an LCD Matrix preset); a second display model outside the tube vision, decided by the owner 2026-12-03"
-description = "Draw the picture as a handheld LCD instead of a CRT: a grid of cells with a black matrix around each opening, optional colour stripes, a finite black level and the slow response of the panel (ghosting). The tube's beam, mask and glass are replaced; the colour target (palette), the gun law and the output stages still apply. Off: the CRT."
+description = "Draw the picture as a handheld LCD instead of a CRT: a grid of cells with a black matrix around each opening, optional colour stripes, a finite black level and the slow response of the panel (ghosting). The tube's beam, mask and glass are replaced (unless Keep the tube is on); the colour target (palette), the gun law and the output stages still apply. Off: the CRT."
 group = "Handheld LCD"
 
 [[param]]
@@ -25,7 +25,18 @@ default = "dmg"
 values = ["custom", "dmg", "pocket", "gbc", "gba"]
 tag = "E"
 source = "Class estimates, not datasheet values: DMG (1989) a reflective STN panel of about 6:1 contrast with a response of 100 ms and more (the famous ghosting); Pocket (1996) a film-compensated STN, sharper and faster; Color (1998) a reflective TFT with RGB stripes; Advance (2001) a reflective TFT, a little faster and more contrasty. src/lcd.rs holds the numbers and where each one comes from."
-description = "The handheld the panel imitates. Custom takes the values below as they are; the others set the aperture, edge, subpixel, contrast and response of that class of panel (estimates, not measurements), and the rows below then do nothing."
+description = "The handheld the panel imitates. A named handheld loads the aperture, edge, subpixel, contrast, white level and response of that class of panel into the rows below (estimates, not measurements); change any of those rows and the model switches to custom, keeping the other values."
+group = "Handheld LCD"
+
+[[param]]
+id = "lcd_keep_tube"
+stage = "lcd"
+type = "bool"
+unit = "1"
+default = false
+tag = "E"
+source = "Owner request 2026-12-03: the handheld panel as an optional additional step of the CRT chain, not only a replacement of the beam"
+description = "Keep the tube: the panel's grid (and stripes, black level and lag) is laid over the CRT's own picture, after the beam and the mask, instead of replacing the beam. Off (default): the panel replaces the beam, the mask and the glass shape of the tube, one sample per source pixel. On, the grid and the scanlines or mask can beat against each other (moire): use a coarse tube preset or an integer scale."
 group = "Handheld LCD"
 
 [[param]]

@@ -1024,11 +1024,11 @@ certutil -hashfile <span class="fn">phoxium-vX.Y.Z-windows-x64.zip</span> SHA256
   <div class="wrap">
     <div class="sec-head reveal">
       <p class="eyebrow"><span class="triad" aria-hidden="true"><i></i><i></i><i></i></span>Gallery</p>
-      <h2 id="gal-title">One game, thirty-eight looks.</h2>
+      <h2 id="gal-title">One game, thirty-nine looks.</h2>
       <p class="lead">The same 256 × 144 frame of a Game Boy Color style game, <em>Mina the Hollower</em>, through the shipped tube presets, then through stacked effects, source colour targets, monochrome phosphors, three mask grids, curved glass, worn tubes and the handheld LCD panel. Every picture is a 1280 × 720 render made by <code>phoxium render</code> with the high-fidelity settings (the exact quality tier, the reference beam, 16 amplifier samples). Click one to enlarge it, the options that made it are under it.</p>
     </div>
     <div class="filters gal-tabs" role="tablist" aria-label="Gallery sections" id="gal-tabs">
-      <button class="gal-tab" role="tab" type="button" id="gal-t-all" aria-selected="true" aria-controls="gal-panel" data-g="all">All<sup>38</sup></button>
+      <button class="gal-tab" role="tab" type="button" id="gal-t-all" aria-selected="true" aria-controls="gal-panel" data-g="all">All<sup>39</sup></button>
       <button class="gal-tab" role="tab" type="button" id="gal-t-presets" aria-selected="false" tabindex="-1" aria-controls="gal-panel" data-g="presets">Tube presets<sup>11</sup></button>
       <button class="gal-tab" role="tab" type="button" id="gal-t-stack" aria-selected="false" tabindex="-1" aria-controls="gal-panel" data-g="stack">Stacked effects<sup>5</sup></button>
       <button class="gal-tab" role="tab" type="button" id="gal-t-targets" aria-selected="false" tabindex="-1" aria-controls="gal-panel" data-g="targets">Colour targets<sup>7</sup></button>
@@ -1036,7 +1036,7 @@ certutil -hashfile <span class="fn">phoxium-vX.Y.Z-windows-x64.zip</span> SHA256
       <button class="gal-tab" role="tab" type="button" id="gal-t-masks" aria-selected="false" tabindex="-1" aria-controls="gal-panel" data-g="masks">Mask grids<sup>3</sup></button>
       <button class="gal-tab" role="tab" type="button" id="gal-t-glass" aria-selected="false" tabindex="-1" aria-controls="gal-panel" data-g="glass">Glass and geometry<sup>2</sup></button>
       <button class="gal-tab" role="tab" type="button" id="gal-t-faults" aria-selected="false" tabindex="-1" aria-controls="gal-panel" data-g="faults">Faults and wear<sup>3</sup></button>
-      <button class="gal-tab" role="tab" type="button" id="gal-t-lcd" aria-selected="false" tabindex="-1" aria-controls="gal-panel" data-g="lcd">Handheld LCD<sup>4</sup></button>
+      <button class="gal-tab" role="tab" type="button" id="gal-t-lcd" aria-selected="false" tabindex="-1" aria-controls="gal-panel" data-g="lcd">Handheld LCD<sup>5</sup></button>
     </div>
     <div role="tabpanel" id="gal-panel" aria-labelledby="gal-t-all">
       <ul class="gal-grid" id="gal-grid" data-lb-group></ul>
@@ -1737,7 +1737,8 @@ document.addEventListener('click', function (ev) {
 {"n":35,"f":"35-lcd-game-boy-dmg","g":"lcd","t":"Handheld LCD: Game Boy (DMG)","i":"lcd_model dmg: each pixel a cell with a dark grid around it, low contrast, a slow panel. From the four-grey frame. The panel numbers are estimates, not measurements.","c":"--preset pvm-20m4u --source-colour nintendo_game_boy_lcd:1 --set lcd_enable=true --set lcd_model=dmg --set output_brightness=0.04 --set output_contrast=1.35"},
 {"n":36,"f":"36-lcd-game-boy-pocket","g":"lcd","t":"Handheld LCD: Game Boy Pocket","i":"lcd_model pocket: a slightly wider opening, higher contrast and a faster panel than the DMG.","c":"--preset pvm-20m4u --source-colour nintendo_game_boy_lcd:1 --set lcd_enable=true --set lcd_model=pocket --set output_brightness=0.04 --set output_contrast=1.35"},
 {"n":37,"f":"37-lcd-game-boy-color","g":"lcd","t":"Handheld LCD: Game Boy Color (grid, no stripes)","i":"The Color model's numbers with the red, green and blue stripes off: at five screen pixels a cell they are harsh in a still. With stripes on, use a larger output.","c":"--preset pvm-20m4u --source-colour nintendo_game_boy_color --set lcd_enable=true --set lcd_model=custom --set lcd_aperture=0.72 --set lcd_edge_softness=0.06 --set lcd_subpixel=off --set lcd_contrast=9 --set lcd_white=0.55 --set lcd_response_rise_ms=30 --set lcd_response_fall_ms=40 --set output_brightness=0.03 --set output_contrast=1.1"},
-{"n":38,"f":"38-lcd-game-boy-advance","g":"lcd","t":"Handheld LCD: Game Boy Advance (grid, no stripes)","i":"The Advance model's numbers, stripes off: a narrower opening, the steep mixed colours of the GBA target and a higher contrast.","c":"--preset pvm-20m4u --source-colour nintendo_game_boy_advance --set lcd_enable=true --set lcd_model=custom --set lcd_aperture=0.68 --set lcd_edge_softness=0.05 --set lcd_subpixel=off --set lcd_contrast=14 --set lcd_white=0.55 --set lcd_response_rise_ms=24 --set lcd_response_fall_ms=30 --set output_brightness=0.03 --set output_contrast=1.1"}];
+{"n":38,"f":"38-lcd-game-boy-advance","g":"lcd","t":"Handheld LCD: Game Boy Advance (grid, no stripes)","i":"The Advance model's numbers, stripes off: a narrower opening, the steep mixed colours of the GBA target and a higher contrast.","c":"--preset pvm-20m4u --source-colour nintendo_game_boy_advance --set lcd_enable=true --set lcd_model=custom --set lcd_aperture=0.68 --set lcd_edge_softness=0.05 --set lcd_subpixel=off --set lcd_contrast=14 --set lcd_white=0.55 --set lcd_response_rise_ms=24 --set lcd_response_fall_ms=30 --set output_brightness=0.03 --set output_contrast=1.1"},
+{"n":39,"f":"39-lcd-over-the-tube","g":"lcd","t":"Handheld LCD over the tube (Keep the tube)","i":"lcd_keep_tube: the CRT draws its picture (scanlines, mask) and the panel's grid is laid over it instead of replacing the beam. Stylised; the two patterns can beat.","c":"--preset pvm-20m4u --source-colour nintendo_game_boy_color --set lcd_enable=true --set lcd_keep_tube=true --set lcd_model=custom --set lcd_aperture=0.8 --set lcd_subpixel=off --set lcd_contrast=12 --set lcd_white=1 --set lcd_response_rise_ms=0 --set lcd_response_fall_ms=0"}];
   var buttons = $$('.gal-tab', tabs), shown = false;
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function card(it) {

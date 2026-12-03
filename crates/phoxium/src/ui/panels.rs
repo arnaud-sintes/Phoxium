@@ -147,7 +147,7 @@ pub const PANELS: &[PanelDef] = &[
         // The handheld LCD panel, a second display model beside the tube (params/lcd.toml).
         name: "Handheld LCD",
         stages: &["lcd"],
-        first: &["lcd_enable", "lcd_model"],
+        first: &["lcd_enable", "lcd_model", "lcd_keep_tube"],
         empty_note: None,
         intro: None,
     },
@@ -874,7 +874,14 @@ pub fn param_row(ui: &Frame, ctx: &mut RowCtx<'_>, m: &'static ParamMeta) -> boo
         row_tooltip(ui, m, ctx.reference);
     }
     match new {
-        Some(v) if Some(v) != ctx.params.get(m.id) => ctx.params.set(m.id, v),
+        Some(v) if Some(v) != ctx.params.get(m.id) => {
+            // The handheld LCD's model: editing a row turns a named model into custom (keeping its values), and
+            // choosing a model loads its values into the rows.
+            crate::lcd::before_edit(ctx.params, m.id);
+            let changed = ctx.params.set(m.id, v);
+            crate::lcd::after_edit(ctx.params, m.id);
+            changed
+        }
         _ => false,
     }
 }
@@ -900,6 +907,10 @@ pub fn panel_body(
     advanced: bool,
     query: &str,
 ) -> bool {
+    // The handheld LCD panel: with a named model the rows show that model's values (what is drawn).
+    if name == "Handheld LCD" {
+        crate::lcd::load_model(ctx.params);
+    }
     let all = panel_params(name);
     let mut changed = false;
     if all.is_empty() {
