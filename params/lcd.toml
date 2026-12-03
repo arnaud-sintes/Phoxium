@@ -1,0 +1,124 @@
+# Handheld LCD panel (TODO "a handheld LCD look"; crates/crt-model/src/lcd.rs, shaders/lcd.comp, src/gpu/stages/lcd.rs,
+# src/lcd.rs). Format: crates/paramgen/src/lib.rs. Each id is defined once in the whole params/ folder.
+# A second display model beside the tube, off by default: the picture is then exactly the CRT's (the `lcd` slot is skipped).
+# On, the beam stage is replaced by a panel: each source pixel is a cell with an opening and a black matrix around it,
+# optionally three colour stripes, a finite black level and a slow response (ghosting). The values of the handheld
+# models are estimates from the class of panel (no datasheet): every one is tagged E.
+
+[[param]]
+id = "lcd_enable"
+stage = "lcd"
+type = "bool"
+unit = "1"
+default = false
+tag = "E"
+source = "TODO item 'A handheld LCD look' (three commenters, r/crtgaming 2026-12-01: GBC-style games 'should have an LCD filter, not a CRT one'; ShaderGlass has an LCD Matrix preset); a second display model outside the tube vision, decided by the owner 2026-12-03"
+description = "Draw the picture as a handheld LCD instead of a CRT: a grid of cells with a black matrix around each opening, optional colour stripes, a finite black level and the slow response of the panel (ghosting). The tube's beam, mask and glass are replaced; the colour target (palette), the gun law and the output stages still apply. Off: the CRT."
+group = "Handheld LCD"
+
+[[param]]
+id = "lcd_model"
+stage = "lcd"
+type = "enum"
+unit = "1"
+default = "dmg"
+values = ["custom", "dmg", "pocket", "gbc", "gba"]
+tag = "E"
+source = "Class estimates, not datasheet values: DMG (1989) a reflective STN panel of about 6:1 contrast with a response of 100 ms and more (the famous ghosting); Pocket (1996) a film-compensated STN, sharper and faster; Color (1998) a reflective TFT with RGB stripes; Advance (2001) a reflective TFT, a little faster and more contrasty. src/lcd.rs holds the numbers and where each one comes from."
+description = "The handheld the panel imitates. Custom takes the values below as they are; the others set the aperture, edge, subpixel, contrast and response of that class of panel (estimates, not measurements), and the rows below then do nothing."
+group = "Handheld LCD"
+
+[[param]]
+id = "lcd_aperture"
+stage = "lcd"
+type = "f32"
+unit = "1"
+default = 0.8
+min = 0.3
+max = 1.0
+hard_min = 0.05
+hard_max = 1.0
+hard_why = "the share of a cell's area that lets light through: above 1 is not a fraction, and below 0.05 the picture is a few dots"
+tag = "E"
+source = "TODO item 'A handheld LCD look': the aperture ratio of the panel (the opening over the cell); a reflective handheld panel has visible dark lines between its pixels, an aperture ratio of 0.6 to 0.85 (estimates)"
+description = "How much of each cell lets light through (the opening over the whole cell, by area): 1 has no grid, 0.8 thin dark lines between the pixels, 0.6 a heavy grid. The light of a pixel is raised by the same factor, so the panel's white keeps the source's white."
+group = "Handheld LCD"
+
+[[param]]
+id = "lcd_edge_softness"
+stage = "lcd"
+type = "f32"
+unit = "1"
+default = 0.05
+min = 0.0
+max = 0.4
+hard_min = 0.0
+hard_max = 1.0
+hard_why = "a width in cell sizes: more than a whole cell is no longer a grid"
+tag = "E"
+source = "TODO item 'A handheld LCD look': the opening's edges are not razor sharp (the liquid crystal field fringes, the film and the cover glass); the width, in cell sizes, spreads the opening's edge (estimate)"
+description = "How soft the edges of the cell openings are, in cell sizes: 0 sharp, 0.1 a clearly soft edge."
+group = "Handheld LCD"
+advanced = true
+
+[[param]]
+id = "lcd_subpixel"
+stage = "lcd"
+type = "enum"
+unit = "1"
+default = "off"
+values = ["off", "rgb"]
+tag = "E"
+source = "TODO item 'A handheld LCD look': the colour handhelds (Game Boy Color, Advance) light a pixel with three vertical stripes, red, green and blue, from left to right (estimate from the panels' layout); the monochrome ones have none"
+description = "Off: one opening per cell, the pixel's colour as it is. RGB: three vertical stripes in each cell, each lit by its own channel, so a pixel seen closely is a red, a green and a blue bar. Only visible when the cell is several screen pixels wide."
+group = "Handheld LCD"
+advanced = true
+
+[[param]]
+id = "lcd_contrast"
+stage = "lcd"
+type = "f32"
+unit = "1"
+default = 10.0
+min = 2.0
+max = 1000.0
+hard_min = 1.0
+hard_max = 100000.0
+hard_why = "the ratio of white to black: 1 is no contrast at all, and the black level 1 over the ratio would vanish beyond 100000"
+tag = "E"
+source = "TODO item 'A handheld LCD look': a reflective panel's black is the light of the room it reflects, a few percent of its white (contrast ratios of 5:1 to 20:1, estimates)"
+description = "The panel's contrast: white over black. The darkest pixel shows 1 over this much of the white, so a low ratio lifts the blacks (6 for a Game Boy, 1000 for a good backlit screen)."
+group = "Handheld LCD"
+advanced = true
+
+[[param]]
+id = "lcd_response_rise_ms"
+stage = "lcd"
+type = "f32"
+unit = "ms"
+default = 0.0
+min = 0.0
+max = 300.0
+hard_min = 0.0
+hard_max = 5000.0
+hard_why = "the time a pixel takes to follow a rising light: above 5 s the picture would not follow the source"
+tag = "E"
+source = "TODO item 'A handheld LCD look': the response of the liquid crystal, as a first-order lag with this time constant when a pixel gets brighter; STN panels 80 to 150 ms, TFT 20 to 40 ms (estimates)"
+description = "How long a pixel takes to get brighter (the time constant of a first-order lag, per real time): 0 follows at once, 80 ms leaves a visible trail behind a moving sprite."
+group = "Handheld LCD"
+
+[[param]]
+id = "lcd_response_fall_ms"
+stage = "lcd"
+type = "f32"
+unit = "ms"
+default = 0.0
+min = 0.0
+max = 300.0
+hard_min = 0.0
+hard_max = 5000.0
+hard_why = "the time a pixel takes to follow a falling light: above 5 s the picture would not follow the source"
+tag = "E"
+source = "TODO item 'A handheld LCD look': as the rise, when a pixel gets darker; an STN panel is slower to relax than to switch (estimates)"
+description = "How long a pixel takes to get darker (as the rise, for a falling light): 0 follows at once. The Game Boy's ghosting is a long fall."
+group = "Handheld LCD"

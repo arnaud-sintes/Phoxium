@@ -125,6 +125,9 @@ fn base() -> Params {
         beam_fwhm_peak_mm: 0.6,
         beam_tail_weight: 0.0,
         mask_enabled: false,
+        // The oracle places the raster unshifted: at a pitch of exactly 2 pixels per line the automatic scanline phase
+        // (`beam_line_phase_auto`, on by default) moves it by up to half a pixel.
+        beam_line_phase_auto: false,
         ..Params::default()
     }
 }

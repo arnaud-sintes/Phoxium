@@ -167,6 +167,10 @@ pub fn keep(new: &mut Params, old: &Params) {
 /// 240p game on a 1080p output has 6 host pixels per source pixel and is unchanged.
 /// The renderer then limits the result to what the GPU can allocate, in every tier ([`clamp_amp_k`], R-02).
 pub fn amp_k(p: &Params, px_per_source_px: f64) -> i32 {
+    // The LCD panel (`lcd_enable`) takes one amplifier sample per source pixel: the cell is the pixel.
+    if p.lcd_enable {
+        return 1;
+    }
     let k = p.amp_samples.max(1);
     let placed = px_per_source_px > 0.0; // false for NaN
     if tier(p) < Tier::Fast || !placed {

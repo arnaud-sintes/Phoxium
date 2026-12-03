@@ -474,6 +474,11 @@ impl Screen {
 }
 
 impl Stage for Screen {
+    /// The handheld LCD panel replaces the beam: the slot is its nearest resample (`lcd` draws the panel from it).
+    fn replaced(&self, params: &Params) -> bool {
+        params.lcd_enable
+    }
+
     fn pass(&self) -> Option<&ComputePass> {
         Some(&self.pass)
     }

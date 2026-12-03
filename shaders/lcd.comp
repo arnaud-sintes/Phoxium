@@ -1,0 +1,91 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Slot `lcd` (the handheld LCD panel, TODO "a handheld LCD look"; oracle crt_model::lcd, parameters params/lcd.toml,
+// src/gpu/stages/lcd.rs): tube domain -> tube domain, linear light. Runs only with `lcd_enable`, which also replaces the
+// beam stage `screen` by the nearest resample of its input (one amplifier sample per source pixel), so the input holds
+// the colour of the source pixel under each host pixel.
+//
+// Each source pixel is a cell of the panel: a centred rectangular opening of `sqrt(lcd_aperture)` on each side lets the
+// light through (three vertical stripes, one per channel, with `lcd_subpixel` rgb), the black matrix around it does not.
+// The light of a host pixel is the area average of the opening over the host pixel's box (the periodic integral of the
+// opening, exact at any cell size, widened by the edge softness), divided by the opening's share of the cell so that a
+// pixel of light x gives x on average (a flat white stays white); the pixel's light is lifted by the black level
+// 1 / lcd_contrast. The liquid crystal follows the result with a first-order lag per channel (rise or fall coefficient
+// pc.a, from the frame time and the rise and fall times, on the CPU): the output is also the history, read back from
+// the stage's own image (the grid is the same every frame, so the lag of the result is the grid times the lag of the
+// light). mode 1: no valid history (first frame, size change, the stage did not run before): the output is the target.
+
+#include "params.glsl"
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 2) uniform sampler2D light_in;
+// Read and written: the previous frame's output is the history.
+layout(set = 0, binding = 3, rgba16f) uniform image2D light_io;
+
+layout(push_constant) uniform Lcd {
+    vec2 a;    // x: share of the way covered in one frame when the light rises, y: when it falls
+    uint mode; // 0: the history is valid, 1: it is not
+    uint pad;
+} pc;
+
+// Integral from 0 to t of the 1-periodic pattern that is open on [lo, hi] in every period.
+float periodic_integral(float t, float lo, float hi) {
+    float whole = floor(t);
+    return whole * (hi - lo) + clamp(t - whole - lo, 0.0, hi - lo);
+}
+
+// Average of the periodic opening [lo, hi] over the box of width w centred at x.
+float axis_coverage(float x, float w, float lo, float hi) {
+    // Shifted by whole periods: the pattern is periodic, and the values stay small (f32).
+    float x0 = x - floor(x);
+    if (w < 1e-6) {
+        return (x0 >= lo && x0 < hi) ? 1.0 : 0.0;
+    }
+    return (periodic_integral(x0 + 0.5 * w, lo, hi) - periodic_integral(x0 - 0.5 * w, lo, hi)) / w;
+}
+
+void main() {
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(q, frame.tube_size))) {
+        return;
+    }
+    vec2 raster = max(vec2(frame.tube_size - 2 * frame.raster_margin), vec2(1.0));
+    vec2 cells = vec2(frame.native_size);
+    // The host pixel's centre in cell units, and its box.
+    vec2 u = (vec2(q) + 0.5 - vec2(frame.raster_margin)) / raster * cells;
+    vec2 d = cells / raster;
+    vec3 x = max(texelFetch(light_in, q, 0).rgb, vec3(0.0));
+
+    vec3 target = vec3(0.0);
+    if (all(greaterThanEqual(u, vec2(0.0))) && all(lessThan(u, cells))) {
+        float side = sqrt(clamp(params.lcd_aperture, 1e-6, 1.0));
+        float soft = max(params.lcd_edge_softness, 0.0);
+        vec2 w = sqrt(d * d + soft * soft);
+        float cy = axis_coverage(u.y, w.y, 0.5 - 0.5 * side, 0.5 + 0.5 * side) / side;
+        vec3 cx;
+        if (params.lcd_subpixel == LCD_SUBPIXEL_RGB) {
+            for (int c = 0; c < 3; c++) {
+                float lo = (float(c) + 0.5 - 0.5 * side) / 3.0;
+                float hi = (float(c) + 0.5 + 0.5 * side) / 3.0;
+                cx[c] = axis_coverage(u.x, w.x, lo, hi) / (side / 3.0);
+            }
+        } else {
+            cx = vec3(axis_coverage(u.x, w.x, 0.5 - 0.5 * side, 0.5 + 0.5 * side) / side);
+        }
+        float black = 1.0 / max(params.lcd_contrast, 1.0);
+        target = cx * cy * (vec3(black) + (1.0 - black) * x);
+    }
+
+    vec3 result = target;
+    if (pc.mode == 0u) {
+        vec3 prev = imageLoad(light_io, q).rgb;
+        vec3 a = mix(vec3(pc.a.y), vec3(pc.a.x), greaterThan(target, prev));
+        result = prev + (target - prev) * a;
+        // A step below what FP16 keeps would never arrive: snap to the target.
+        result = mix(result, target, lessThanEqual(abs(target - prev), 0.0015 * max(abs(target), vec3(1e-3))));
+    }
+    imageStore(light_io, q, round_f16(vec4(max(result, vec3(0.0)), 1.0)));
+}

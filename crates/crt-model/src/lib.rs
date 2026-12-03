@@ -26,6 +26,7 @@ pub mod geometry;
 pub mod gun;
 pub mod impair;
 pub mod interlace;
+pub mod lcd;
 pub mod mask;
 pub mod noise;
 pub mod optics;

@@ -56,6 +56,7 @@ pub(super) mod amp;
 pub(super) mod composite;
 pub(super) mod gun;
 pub(super) mod impair;
+pub(super) mod lcd;
 pub(super) mod optics;
 pub(super) mod phosphor;
 pub(super) mod scan;
@@ -81,6 +82,7 @@ pub(super) const CHAIN: &[Registration] = &[
     gun::SLOT,
     abl::SLOT,
     screen::SLOT,
+    lcd::SLOT,
     wear::SLOT,
     scan::SLOT,
     phosphor::SLOT,
@@ -152,6 +154,19 @@ pub(super) trait Stage {
     /// stage restarts its state when it runs again. A slot that changes domain always runs (its output
     /// has another size): the answer is ignored there. Must be pure and cheap. Default: `false`.
     fn is_identity(&self, _params: &crate::params::Params, _fc: &crate::gpu::FrameConstants) -> bool {
+        false
+    }
+
+    /// The stage reads its own output of the previous frame (a history kept in the chain image): the pipeline then moves
+    /// the image to `GENERAL` for the write with its contents kept, instead of discarding them. Default: `false`.
+    fn keeps_output(&self) -> bool {
+        false
+    }
+
+    /// The slot is replaced by its bypass for these parameters: another stage draws what it would (the `screen` slot,
+    /// when the LCD panel replaces the beam). A domain-changing slot is then recorded as its nearest-neighbour
+    /// resample, as when it is disabled. Must be pure and cheap. Default: `false`.
+    fn replaced(&self, _params: &crate::params::Params) -> bool {
         false
     }
 

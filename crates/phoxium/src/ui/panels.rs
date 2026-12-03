@@ -144,6 +144,14 @@ pub const PANELS: &[PanelDef] = &[
         intro: None,
     },
     PanelDef {
+        // The handheld LCD panel, a second display model beside the tube (params/lcd.toml).
+        name: "Handheld LCD",
+        stages: &["lcd"],
+        first: &["lcd_enable", "lcd_model"],
+        empty_note: None,
+        intro: None,
+    },
+    PanelDef {
         name: AGEING,
         stages: &["ageing", "burnin"],
         first: &["ageing_enable", "ageing_hours", "burnin_enable", "burnin_acceleration"],

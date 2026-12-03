@@ -506,6 +506,32 @@ impl Img {
         );
     }
 
+    /// Barrier for a whole-image compute storage write that also reads what the image held (a stage that keeps a history
+    /// in its output, [`Stage::keeps_output`]): the contents are kept through the layout change.
+    ///
+    /// # Safety
+    /// As [`Img::use_for_write`].
+    unsafe fn use_for_storage_update(&mut self, d: &ash::Device, cb: vk::CommandBuffer) {
+        let (src_stage, src_access) = (self.stages, self.write);
+        let access = vk::AccessFlags2::SHADER_STORAGE_WRITE | vk::AccessFlags2::SHADER_STORAGE_READ;
+        barrier(
+            d,
+            cb,
+            self.gpu.image,
+            self.layout,
+            vk::ImageLayout::GENERAL,
+            src_stage,
+            src_access,
+            vk::PipelineStageFlags2::COMPUTE_SHADER,
+            access,
+        );
+        (self.layout, self.stages, self.write) = (
+            vk::ImageLayout::GENERAL,
+            vk::PipelineStageFlags2::COMPUTE_SHADER,
+            vk::AccessFlags2::SHADER_STORAGE_WRITE,
+        );
+    }
+
     /// Barrier for a whole-image compute storage write.
     ///
     /// # Safety
@@ -1587,7 +1613,7 @@ impl Pipeline {
     ) -> Res<vk::CommandBuffer> {
         // PHY-19: a monochrome phosphor type resolved into the parameters (crate::phosphor_type); T-42: a worn gun's
         // grown spot, seen by every user of the spot law (crate::ageing).
-        let params = &crate::phosphor_type::render_params(params);
+        let params = &crate::lcd::render_params(&crate::phosphor_type::render_params(params));
         let now = Instant::now();
         let mut fc = self.live_constants(view, settings, params, target.extent);
         fc.frame_index = self.frame_index;
@@ -1619,7 +1645,7 @@ impl Pipeline {
         format: vk::Format,
     ) -> Res<()> {
         // The same constants as `record` (image sizes included), so its plan reallocates nothing.
-        let params = &crate::phosphor_type::render_params(params);
+        let params = &crate::lcd::render_params(&crate::phosphor_type::render_params(params));
         let fc = self.live_constants(view, settings, params, extent);
         self.plan_frame(ctx, view, &fc, settings, params, format).map(|_| ())
     }
@@ -1665,7 +1691,11 @@ impl Pipeline {
         );
         let inject_at = self.slots.get(self.current).and_then(|s| s.inject_at);
         let screen_runs = self.chain.iter().enumerate().any(|(i, l)| {
-            l.reg.name == "screen" && l.enabled && l.stage.pass().is_some() && inject_at.is_none_or(|at| at <= i)
+            l.reg.name == "screen"
+                && l.enabled
+                && l.stage.pass().is_some()
+                && !l.stage.replaced(params)
+                && inject_at.is_none_or(|at| at <= i)
         });
         if screen_runs {
             fc.with_skirt_margin(params)
@@ -1689,7 +1719,7 @@ impl Pipeline {
         params: &Params,
         target: &Target,
     ) -> Res<vk::CommandBuffer> {
-        let params = &crate::phosphor_type::render_params(params);
+        let params = &crate::lcd::render_params(&crate::phosphor_type::render_params(params));
         self.record_frame(ctx, view, fc, settings, params, target, None)
     }
 
@@ -1867,7 +1897,10 @@ impl Pipeline {
                 let same_domain = l.reg.input == l.reg.output;
                 // An identity stage of a same-domain slot is routed around like a disabled slot, decided
                 // again every frame from this frame's parameters.
-                let mode = if l.enabled && l.stage.pass().is_some() && !(same_domain && l.stage.is_identity(params, fc))
+                let mode = if l.enabled
+                    && l.stage.pass().is_some()
+                    && !l.stage.replaced(params)
+                    && !(same_domain && l.stage.is_identity(params, fc))
                 {
                     Mode::Run
                 } else if same_domain {
@@ -1938,7 +1971,13 @@ impl Pipeline {
                 s.encode_bound = last;
             }
             // The decoded source, for the split view (always bound: the shader declares it).
-            let raw = self.native.gpu.view;
+            // The decoded source; without one (a stage test injects an image after `decode`) the picture itself, so the
+            // descriptor is always a valid image.
+            let raw = if self.native.gpu.image == vk::Image::null() {
+                last
+            } else {
+                self.native.gpu.view
+            };
             let s = &mut self.slots[cur];
             if s.encode_raw_bound != raw {
                 let info = [vk::DescriptorImageInfo::default()
@@ -2228,7 +2267,11 @@ impl Pipeline {
                     continue;
                 }
                 self.img(inp).use_for_shader_read(d, cb);
-                self.chain[i].out.use_for_storage_write(d, cb);
+                if mode == Mode::Run && self.chain[i].stage.keeps_output() {
+                    self.chain[i].out.use_for_storage_update(d, cb);
+                } else {
+                    self.chain[i].out.use_for_storage_write(d, cb);
+                }
                 let size = self.chain[i].out.size;
                 let ls = self.slots[cur].links[i];
                 if mode == Mode::Run {
@@ -2258,7 +2301,7 @@ impl Pipeline {
         );
         // The decoded source is sampled by `encode` (the split view): readable by the fragment stage, whether or
         // not the view is on (the shader declares the binding).
-        if have_source {
+        if have_source && self.native.gpu.image != vk::Image::null() {
             self.native.use_for_shader_read(d, cb);
         }
         // T-84: the output transform of the headroom mode, from the readout computed above.
@@ -2840,8 +2883,8 @@ mod tests {
         assert_eq!(
             names,
             [
-                "target", "signal", "amp", "impair", "tape", "tv", "gun", "abl", "screen", "wear", "scan", "phosphor",
-                "optics"
+                "target", "signal", "amp", "impair", "tape", "tv", "gun", "abl", "screen", "lcd", "wear", "scan",
+                "phosphor", "optics"
             ]
         );
         check_chain(stages::CHAIN).expect("valid chain");
@@ -2859,6 +2902,7 @@ mod tests {
                 (Amp, Amp),
                 (Amp, Amp),
                 (Amp, Tube),
+                (Tube, Tube),
                 (Tube, Tube),
                 (Tube, Tube),
                 (Tube, Tube),
