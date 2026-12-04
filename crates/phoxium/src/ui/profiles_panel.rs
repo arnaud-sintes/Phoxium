@@ -154,7 +154,48 @@ pub fn rows(
     let Some(exe) = attached else {
         return;
     };
+    ui.dummy([0.0, 2.0 * theme::scale_of(ui)]);
+    let has = profiles.iter().any(|p| p.current);
+    let disabled = ui.begin_disabled_with_cond(!has);
+    if theme::button(ui, "Reset this game's profile") {
+        m.confirm_reset = true;
+    }
+    drop(disabled);
+    record(ui, r, "profiles:reset_current");
+    if ui.is_item_hovered() {
+        theme::tooltip(
+            ui,
+            "Forget what was saved for the program captured now: the picture area goes back to Auto and the source              settings to the preset's.",
+        );
+    }
+    if m.confirm_reset && has {
+        theme::callout(
+            ui,
+            PALETTE.problem,
+            &[format!(
+                "Reset the profile of {exe}? The picture area goes back to Auto."
+            )],
+        );
+        if theme::button_tinted(ui, "Reset profile", PALETTE.problem) {
+            r.profile = Some(ProfileAction::ResetCurrent);
+            m.confirm_reset = false;
+        }
+        record(ui, r, "profiles:reset_confirm");
+        ui.same_line();
+        if theme::button(ui, "Cancel##reset_profile") {
+            m.confirm_reset = false;
+        }
+        record(ui, r, "profiles:reset_cancel");
+    }
+    ui.dummy([0.0, 4.0 * theme::scale_of(ui)]);
+}
+
+/// "Look of this game" (the Preset section, under Save as new, while a window is captured): what look the program
+/// captured now has, and the buttons that save the current look for it or forget it. A look is a preset plus the
+/// parameters changed from it, so it is kept next to the preset tools.
+pub fn look_rows(ui: &Frame, profiles: &[ProfileRow], r: &mut MenuResult) {
     let own_look = profiles.iter().find(|p| p.current).and_then(|p| p.look.as_deref());
+    ui.dummy([0.0, 2.0 * theme::scale_of(ui)]);
     ui.text_colored(PALETTE.text, "Look of this game");
     record(ui, r, "profiles:look");
     match own_look {
@@ -192,39 +233,4 @@ pub fn rows(
     }
     drop(disabled);
     record(ui, r, "profiles:look_forget");
-    ui.dummy([0.0, 2.0 * theme::scale_of(ui)]);
-    let has = profiles.iter().any(|p| p.current);
-    let disabled = ui.begin_disabled_with_cond(!has);
-    if theme::button(ui, "Reset this game's profile") {
-        m.confirm_reset = true;
-    }
-    drop(disabled);
-    record(ui, r, "profiles:reset_current");
-    if ui.is_item_hovered() {
-        theme::tooltip(
-            ui,
-            "Forget what was saved for the program captured now: the picture area goes back to Auto and the source \
-             settings to the preset's.",
-        );
-    }
-    if m.confirm_reset && has {
-        theme::callout(
-            ui,
-            PALETTE.problem,
-            &[format!(
-                "Reset the profile of {exe}? The picture area goes back to Auto."
-            )],
-        );
-        if theme::button_tinted(ui, "Reset profile", PALETTE.problem) {
-            r.profile = Some(ProfileAction::ResetCurrent);
-            m.confirm_reset = false;
-        }
-        record(ui, r, "profiles:reset_confirm");
-        ui.same_line();
-        if theme::button(ui, "Cancel##reset_profile") {
-            m.confirm_reset = false;
-        }
-        record(ui, r, "profiles:reset_cancel");
-    }
-    ui.dummy([0.0, 4.0 * theme::scale_of(ui)]);
 }

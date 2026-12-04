@@ -50,4 +50,3 @@ source = "QUESTIONS PHY-14 ('burn in now' tool)"
 description = "Hours applied at once by the menu button 'Burn in now': the current picture is worn as if it had been shown this long (without the acceleration)."
 group = "Burn-in"
 widget = "log"
-advanced = true

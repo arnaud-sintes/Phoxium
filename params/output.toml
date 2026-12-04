@@ -2,63 +2,16 @@
 # Each id is defined once in the whole params/ folder. Units: "1" means dimensionless.
 
 [[param]]
-id = "exposure"
+id = "output_headroom_mode"
 stage = "output"
-type = "f32"
+type = "enum"
 unit = "1"
-default = 1.0
-min = 0.05
-max = 8.0
-hard_min = 0.001
-hard_max = 100.0
-hard_why = "a positive scale factor"
+default = "auto"
+values = ["shoulder", "physical", "mask_depth", "clip", "auto"]
 tag = "E"
-source = "QUESTIONS COL-1 and SCP-8: honest exposure control, 1 maps tube white to panel white; no hidden compensation"
-description = "Scale factor from the tube's linear light to the host panel's linear light, before the SDR encode. Values above 1 clip highlights."
-group = "Output"
-
-[[param]]
-id = "output_brightness"
-stage = "output"
-type = "f32"
-unit = "1"
-default = 0.0
-min = -0.3
-max = 0.3
-hard_min = -1.0
-hard_max = 1.0
-hard_why = "an offset of the display value (0 to 1): beyond one whole range the picture is all black or all white"
-tag = "E"
-source = "Owner request 2026-12-03 (a general brightness and contrast, after the handheld LCD was too bright); the monitor-knob convention: an offset added to the encoded display value after the host transfer, a display-domain adjustment, not a tube parameter"
-description = "A general brightness of the final picture, like the knob of a monitor: an offset added to the display value (after the host transfer, before the dither). Negative darkens and crushes the shadows, positive lifts the blacks. 0 changes nothing. To dim the light itself use the exposure; to model a tube's brightness knob see the TV controls."
-group = "Output"
-
-[[param]]
-id = "output_contrast"
-stage = "output"
-type = "f32"
-unit = "1"
-default = 1.0
-min = 0.5
-max = 1.6
-hard_min = 0.05
-hard_max = 10.0
-hard_why = "a positive gain of the display value around mid grey: 0 would be a flat grey, and far above 10 the picture is black and white"
-tag = "E"
-source = "Owner request 2026-12-03 (a general brightness and contrast, after the handheld LCD was too bright); the monitor-knob convention: a gain of the encoded display value around 0.5, a display-domain adjustment, not a tube parameter"
-description = "A general contrast of the final picture, like the knob of a monitor: a gain of the display value around mid grey (after the host transfer, before the dither). Above 1 darkens the darks and brightens the lights, below 1 flattens the picture. 1 changes nothing."
-group = "Output"
-
-[[param]]
-id = "output_match_srgb"
-stage = "output"
-type = "bool"
-unit = "1"
-default = true
-tag = "E"
-source = "QUESTIONS COL-2: one-click 'match sRGB colours' toggle. On: the tube primaries are shown as the host's own sRGB primaries (identity matrix, colours as the game authored them on sRGB). Off: tube-faithful, the linear 3x3 matrix from the tube primaries and white (colour.toml) to sRGB/Rec.709 primaries with D65. Default on keeps the chain an exact identity until the presets (T-50) choose per tube."
-description = "Show the tube colours as sRGB colours (identity colour matrix). Off applies the tube primaries and white to the sRGB panel (tube-faithful colours)."
-group = "Output"
+source = "PLAN D-16 (owner decision 2026-11-19, audit B1/M1, T-84; T-84b: default to C, owner 2026-11-19): the mask and scanline peaks of a full-white field exceed panel white (headroom readout = mask peak x scanline peak x white matrix maximum x exposure), so SDR must clip, roll off or dim. shoulder = soft roll-off from output_knee to output_shoulder_white, exposure unchanged (NON-PHYSICAL tone curve above the knee); physical = exposure / max(1, readout (1 + output_headroom_margin)), nothing clips and the picture is dimmer (the physical choice); mask_depth = the mask contrast is limited by mask_depth (NON-PHYSICAL, mean kept) and the exposure is derived from the lowered readout as in physical; clip = the T-46 behaviour, hard clip at panel white (tests and comparison); auto (default, T-84b) = the owner choice 'default to C' made adaptive to the host: mask_depth when the headroom readout's physical mask peak is above 1 (a resolved mask exists on the host, D-18), shoulder where the peak comes from the scanlines only (nothing for a depth limit to act on). Not a measured value [E]"
+description = "How the output handles light above panel white (SDR headroom): auto (default: mask_depth where the host resolves the mask, shoulder where only the scanlines peak), shoulder (soft roll-off, non-physical above the knee), physical (exposure lowered from the headroom readout so nothing clips: dimmer), mask_depth (reduced mask contrast, non-physical, then as physical), clip (hard clip)."
+group = "Headroom"
 
 [[param]]
 id = "output_knee"
@@ -74,19 +27,8 @@ hard_why = "a fraction of panel white (1 clips hard)"
 tag = "E"
 source = "QUESTIONS COL-1 and PLAN D-16 (T-84): shoulder mode only. Element peaks above panel white are rolled off, starting at the knee; knee 1 is a hard clip. Shape (per channel, t = (x - k) / (1 - k)): identity up to the knee, then k + (1 - k) min((1 - exp(-a t)) / a, 1), slope 1 at the knee, monotonic, reaching panel white exactly at output_shoulder_white (crt_model::output::shoulder_rate gives a). Default 0.6 is the D-16 'about 0.6' (owner decision 2026-11-19), not a measured value [E]"
 description = "Shoulder mode only: start of the soft roll-off, as a fraction of panel white. Values below it are unchanged; values between it and the shoulder white point are compressed into the range up to panel white. 1 clips hard at panel white."
-group = "Output"
-
-[[param]]
-id = "output_headroom_mode"
-stage = "output"
-type = "enum"
-unit = "1"
-default = "auto"
-values = ["shoulder", "physical", "mask_depth", "clip", "auto"]
-tag = "E"
-source = "PLAN D-16 (owner decision 2026-11-19, audit B1/M1, T-84; T-84b: default to C, owner 2026-11-19): the mask and scanline peaks of a full-white field exceed panel white (headroom readout = mask peak x scanline peak x white matrix maximum x exposure), so SDR must clip, roll off or dim. shoulder = soft roll-off from output_knee to output_shoulder_white, exposure unchanged (NON-PHYSICAL tone curve above the knee); physical = exposure / max(1, readout (1 + output_headroom_margin)), nothing clips and the picture is dimmer (the physical choice); mask_depth = the mask contrast is limited by mask_depth (NON-PHYSICAL, mean kept) and the exposure is derived from the lowered readout as in physical; clip = the T-46 behaviour, hard clip at panel white (tests and comparison); auto (default, T-84b) = the owner choice 'default to C' made adaptive to the host: mask_depth when the headroom readout's physical mask peak is above 1 (a resolved mask exists on the host, D-18), shoulder where the peak comes from the scanlines only (nothing for a depth limit to act on). Not a measured value [E]"
-description = "How the output handles light above panel white (SDR headroom): auto (default: mask_depth where the host resolves the mask, shoulder where only the scanlines peak), shoulder (soft roll-off, non-physical above the knee), physical (exposure lowered from the headroom readout so nothing clips: dimmer), mask_depth (reduced mask contrast, non-physical, then as physical), clip (hard clip)."
-group = "Output"
+group = "Headroom"
+advanced = true
 
 [[param]]
 id = "output_headroom_margin"
@@ -102,7 +44,7 @@ hard_why = "a margin is not negative"
 tag = "E"
 source = "T-84: physical and mask_depth modes: the readout peak lands at 1 / (1 + margin) of panel white. The readout is already an upper bound (product of independent peaks); the 2 % covers what it leaves out (geometry and convergence, FP16 rounding) without a measured value [E]"
 description = "Physical and mask depth modes: extra room left under panel white, as a fraction of the headroom readout. The derived exposure is exposure / max(1, readout x (1 + margin)). Shoulder mode: the automatic white point is the readout x (1 + margin)."
-group = "Output"
+group = "Headroom"
 advanced = true
 
 [[param]]
@@ -119,8 +61,67 @@ hard_why = "0 is automatic; a white point is not negative"
 tag = "E"
 source = "T-84, D-16 shoulder shape: the linear input value (after exposure and colour matrix, panel white = 1) that the shoulder maps to panel white exactly; above it values clip. 0 = automatic: the headroom readout x (1 + output_headroom_margin), so the brightest element of a full-white field just reaches panel white and nothing hard-clips. A white point at or under 1 leaves nothing to compress: identity up to 1 and a hard clip above. Large values tend to the T-46 asymptotic shoulder (rate 1) [E]"
 description = "Shoulder mode only: shape of the roll-off, the input level (1 = panel white) that just reaches panel white. 0 = automatic from the headroom readout. A lower value compresses harder near the knee; a higher one keeps more highlight contrast and clips the rest."
-group = "Output"
+group = "Headroom"
 advanced = true
+
+[[param]]
+id = "exposure"
+stage = "output"
+type = "f32"
+unit = "1"
+default = 1.0
+min = 0.05
+max = 8.0
+hard_min = 0.001
+hard_max = 100.0
+hard_why = "a positive scale factor"
+tag = "E"
+source = "QUESTIONS COL-1 and SCP-8: honest exposure control, 1 maps tube white to panel white; no hidden compensation"
+description = "Scale factor from the tube's linear light to the host panel's linear light, before the SDR encode. Values above 1 clip highlights."
+group = "Picture"
+
+[[param]]
+id = "output_brightness"
+stage = "output"
+type = "f32"
+unit = "1"
+default = 0.0
+min = -0.3
+max = 0.3
+hard_min = -1.0
+hard_max = 1.0
+hard_why = "an offset of the display value (0 to 1): beyond one whole range the picture is all black or all white"
+tag = "E"
+source = "Owner request 2026-12-03 (a general brightness and contrast, after the handheld LCD was too bright); the monitor-knob convention: an offset added to the encoded display value after the host transfer, a display-domain adjustment, not a tube parameter"
+description = "A general brightness of the final picture, like the knob of a monitor: an offset added to the display value (after the host transfer, before the dither). Negative darkens and crushes the shadows, positive lifts the blacks. 0 changes nothing. To dim the light itself use the exposure; to model a tube's brightness knob see the TV controls."
+group = "Picture"
+
+[[param]]
+id = "output_contrast"
+stage = "output"
+type = "f32"
+unit = "1"
+default = 1.0
+min = 0.5
+max = 1.6
+hard_min = 0.05
+hard_max = 10.0
+hard_why = "a positive gain of the display value around mid grey: 0 would be a flat grey, and far above 10 the picture is black and white"
+tag = "E"
+source = "Owner request 2026-12-03 (a general brightness and contrast, after the handheld LCD was too bright); the monitor-knob convention: a gain of the encoded display value around 0.5, a display-domain adjustment, not a tube parameter"
+description = "A general contrast of the final picture, like the knob of a monitor: a gain of the display value around mid grey (after the host transfer, before the dither). Above 1 darkens the darks and brightens the lights, below 1 flattens the picture. 1 changes nothing."
+group = "Picture"
+
+[[param]]
+id = "output_match_srgb"
+stage = "output"
+type = "bool"
+unit = "1"
+default = true
+tag = "E"
+source = "QUESTIONS COL-2: one-click 'match sRGB colours' toggle. On: the tube primaries are shown as the host's own sRGB primaries (identity matrix, colours as the game authored them on sRGB). Off: tube-faithful, the linear 3x3 matrix from the tube primaries and white (colour.toml) to sRGB/Rec.709 primaries with D65. Default on keeps the chain an exact identity until the presets (T-50) choose per tube."
+description = "Show the tube colours as sRGB colours (identity colour matrix). Off applies the tube primaries and white to the sRGB panel (tube-faithful colours)."
+group = "Picture"
 
 [[param]]
 id = "output_dither"
@@ -132,7 +133,8 @@ values = ["off", "ordered", "noise"]
 tag = "E"
 source = "QUESTIONS COL-4 and CAP-9: final dither of 1 LSB against dark-tone banding at 8 bits. ordered = 8x8 Bayer matrix (static); noise = interleaved gradient noise (Jimenez 2014, blue-noise-like spectrum) shifted every frame. Off by default so the identity tests stay exact; presets and the app turn it on."
 description = "Final dither of 1 LSB of the output format: off, ordered (static 8x8 Bayer) or noise (blue-noise-like, changes every frame). Only integer targets are dithered."
-group = "Output"
+group = "Picture"
+advanced = true
 
 # The split view (TODO "split or wipe comparison view"): not part of a tube's look, a way to look at it.
 
@@ -145,7 +147,7 @@ default = false
 tag = "E"
 source = "TODO item 'Split or wipe comparison view' (QUESTIONS UX-3, UX-4: split-screen A/B planned for the first version and never built); a view option like the A/B bypass, not a property of the tube, so a preset keeps it"
 description = "Split view: the part of the picture left of the divider shows the source as it is (no CRT chain: no beam, mask, glow or colour matrix, the picture placed and scaled the same way), the part right of it the CRT. A before and after in one frame."
-group = "Output"
+group = "Split view"
 
 [[param]]
 id = "compare_position"
@@ -161,7 +163,7 @@ hard_why = "a fraction of the picture width"
 tag = "E"
 source = "TODO item 'Split or wipe comparison view': the divider as a fraction of the picture width, from the left edge"
 description = "Where the divider of the split view is, as a fraction of the picture's width from its left edge (0 = all CRT, 1 = all source)."
-group = "Output"
+group = "Split view"
 
 [[param]]
 id = "compare_position_b"
@@ -177,7 +179,7 @@ hard_why = "a fraction of the picture width"
 tag = "E"
 source = "TODO item 'Split view, the rest': the second divider, between the look in force and the second preset (preset B) of the split view"
 description = "Where the second divider of the split view is, as a fraction of the picture's width: the picture right of it shows the second preset (chosen in the menu, Presets), the CRT in force is between the two dividers, the source left of the first. 1 = no second preset."
-group = "Output"
+group = "Split view"
 
 [[param]]
 id = "compare_swap"
@@ -188,4 +190,4 @@ default = false
 tag = "E"
 source = "TODO item 'A compare slot': one key that swaps the whole picture between the look in force and the second preset of the split view; a way of looking like the split view, session only"
 description = "Compare slot: show the second preset (chosen in the menu, Presets, Compare with) over the whole picture instead of the look in force. Pressed again, the look in force comes back: a before and after in the same place, whatever the two tubes' sizes."
-group = "Output"
+group = "Split view"

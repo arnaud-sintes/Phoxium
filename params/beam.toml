@@ -21,39 +21,6 @@ description = "Full width at half maximum of the beam spot core at mid drive (dr
 group = "Beam"
 
 [[param]]
-id = "beam_tail_weight"
-stage = "beam"
-type = "f32"
-unit = "1"
-default = 0.0
-min = 0.0
-max = 0.15
-hard_min = 0.0
-hard_max = 1.0
-hard_why = "an energy fraction in [0, 1]"
-tag = "E"
-source = "CRT.md Spot profile: Gaussian core plus a wider Gaussian or exponential tail at about 2 to 10 % weight; Starting presets, Other defaults (tail 2 to 10 % weight)"
-description = "Fraction of the beam energy in the wide Gaussian tail of the spot (0 = pure Gaussian). The total energy does not change with it."
-group = "Beam"
-
-[[param]]
-id = "beam_tail_sigma_ratio"
-stage = "beam"
-type = "f32"
-unit = "1"
-default = 3.0
-min = 1.5
-max = 10.0
-hard_min = 1.0
-hard_max = 10.0
-hard_why = "the tail is not narrower than the core; the reach of the beam sums grows with it (frame cost)"
-tag = "E"
-source = "CRT.md Spot profile: a 'wider' Gaussian tail; its width is not sourced (estimate)"
-description = "Sigma of the wide tail as a multiple of the core sigma."
-group = "Beam"
-advanced = true
-
-[[param]]
 id = "beam_fwhm_peak_mm"
 stage = "beam"
 type = "f32"
@@ -83,6 +50,39 @@ hard_why = "a positive exponent (n = 0 divides by zero; beam.glsl and crt-model 
 tag = "E"
 source = "CRT.md Spot growth with beam current (d^2 = d0^2 + k I^(2n), n 0.2 to 0.5; projection-gun rule d ~ sqrt(I); black to full white x1.5 to 2.5). 0.5 is the only value of the range that gives the 0.45 -> 0.8 mm defaults a real floor with a black-to-white ratio near 2.5 (0.8 / 0.317 = 2.53); below n = 0.346 they would need a negative floor"
 description = "Exponent n of the spot growth law FWHM^2 = d0^2 + k I^(2n) (I the normalised beam current). The floor d0 and k follow from the FWHM at mid drive and at peak. When the two widths would need a negative floor (peak / mid > 0.1895^-n), n is raised to the smallest value that gives a zero floor (pure power law)."
+group = "Beam"
+advanced = true
+
+[[param]]
+id = "beam_tail_weight"
+stage = "beam"
+type = "f32"
+unit = "1"
+default = 0.0
+min = 0.0
+max = 0.15
+hard_min = 0.0
+hard_max = 1.0
+hard_why = "an energy fraction in [0, 1]"
+tag = "E"
+source = "CRT.md Spot profile: Gaussian core plus a wider Gaussian or exponential tail at about 2 to 10 % weight; Starting presets, Other defaults (tail 2 to 10 % weight)"
+description = "Fraction of the beam energy in the wide Gaussian tail of the spot (0 = pure Gaussian). The total energy does not change with it."
+group = "Beam"
+
+[[param]]
+id = "beam_tail_sigma_ratio"
+stage = "beam"
+type = "f32"
+unit = "1"
+default = 3.0
+min = 1.5
+max = 10.0
+hard_min = 1.0
+hard_max = 10.0
+hard_why = "the tail is not narrower than the core; the reach of the beam sums grows with it (frame cost)"
+tag = "E"
+source = "CRT.md Spot profile: a 'wider' Gaussian tail; its width is not sourced (estimate)"
+description = "Sigma of the wide tail as a multiple of the core sigma."
 group = "Beam"
 advanced = true
 

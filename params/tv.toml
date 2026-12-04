@@ -20,6 +20,23 @@ description = "Sharpness: positive peaks the edges of the luma (overshoot), nega
 group = "TV controls"
 
 [[param]]
+id = "tv_sharpness_px"
+stage = "tv"
+type = "f32"
+unit = "px"
+default = 1.0
+min = 0.25
+max = 4.0
+hard_min = 0.0
+hard_max = 8.0
+hard_why = "a width in source pixels; 0 leaves nothing to filter (the control is off)"
+tag = "E"
+source = "Width of the low-pass that the sharpness control works against, in source pixels; half a pixel to two is the range of a TV's aperture correction [E]"
+description = "Width of the sharpness filter, in source pixels: the size of the details that the sharpness control boosts or softens."
+group = "TV controls"
+advanced = true
+
+[[param]]
 id = "tv_tint_deg"
 stage = "tv"
 type = "f32"
@@ -114,23 +131,6 @@ tag = "E"
 source = "A 50 Hz tube seen on a 60 Hz display beats at 60 - 50 = 10 Hz (the default); a 72 Hz tube beats at 12 Hz [S, arithmetic]"
 description = "Rate of the flicker as you see it: the difference between the tube's refresh rate and the display's (a 50 Hz tube on a 60 Hz display: 10 Hz)."
 group = "Refresh flicker"
-
-[[param]]
-id = "tv_sharpness_px"
-stage = "tv"
-type = "f32"
-unit = "px"
-default = 1.0
-min = 0.25
-max = 4.0
-hard_min = 0.0
-hard_max = 8.0
-hard_why = "a width in source pixels; 0 leaves nothing to filter (the control is off)"
-tag = "E"
-source = "Width of the low-pass that the sharpness control works against, in source pixels; half a pixel to two is the range of a TV's aperture correction [E]"
-description = "Width of the sharpness filter, in source pixels: the size of the details that the sharpness control boosts or softens."
-group = "TV controls"
-advanced = true
 
 [[param]]
 id = "tv_frame_rate_hz"

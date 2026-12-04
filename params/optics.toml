@@ -142,6 +142,7 @@ tag = "E"
 source = "Artistic grade (crt_model::optics::Vignette): gain = floor + (1 - floor) v^p"
 description = "Least light the vignette leaves anywhere, as a fraction of the centre: the darkening is scaled into the range from this floor to 1. 0 lets the corners go as dark as the corner value says (black at 0); 0.5 halves the effect."
 group = "Vignette"
+advanced = true
 
 [[param]]
 id = "optics_vignette_start"
@@ -158,6 +159,7 @@ tag = "E"
 source = "Artistic grade (crt_model::optics::Vignette): x = (rho - start) / (1 - start)"
 description = "Where the darkening begins, as a fraction of the distance from the centre to the corner. 0: from the centre (the physical glass falloff); 0.5: the middle of the picture stays untouched. For black corners with clean sides use 0.6 to 0.7 (with exponent 4 to 6, softness 0.2, roundness 0)."
 group = "Vignette"
+advanced = true
 
 [[param]]
 id = "optics_vignette_exponent"
@@ -174,6 +176,7 @@ tag = "E"
 source = "Artistic grade (crt_model::optics::Vignette): profile p = x^exponent; 2 is the physical v^(rho^2)"
 description = "Shape of the falloff. 2 (default): the physical glass law. Higher: the centre stays bright longer and the edges drop fast; lower: a gradual darkening that starts right away. 3 for a strong vignette, 4 to 6 (with a start of 0.6 to 0.7) for black corners only."
 group = "Vignette"
+advanced = true
 
 [[param]]
 id = "optics_vignette_softness"
@@ -188,6 +191,7 @@ tag = "E"
 source = "Artistic grade (crt_model::optics::Vignette): C1 quadratic onset of this width after the start radius"
 description = "Smooths the onset of the darkening at the start radius over this width (a fraction of the distance to the corner), so no edge shows where it begins. 0: a plain start (invisible when the start is 0)."
 group = "Vignette"
+advanced = true
 
 [[param]]
 id = "optics_vignette_roundness"
@@ -202,6 +206,7 @@ tag = "E"
 source = "Artistic grade (crt_model::optics::Vignette): rho^2 blended between d^2 / half diagonal^2 (round) and the half-axes ellipse ((dx / a)^2 + (dy / b)^2) / 2"
 description = "1: a round vignette (the physical case: the same darkening at the same distance from the centre). 0: it follows the picture's shape (an ellipse touching the middle of every edge alike), so the sides of a wide picture darken as much as the top and bottom. Use 0 for black corners on a wide picture: round, the middle of the left edge of a 16:9 picture is at 87 % of the way to the corner and darkens with it, at 0 it is at 71 %, like the top."
 group = "Vignette"
+advanced = true
 
 [[param]]
 id = "optics_vignette_centre_xy"

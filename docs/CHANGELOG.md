@@ -7,6 +7,21 @@ Every change goes under `## [Unreleased]` as it is made. Publishing renames that
 
 ## [Unreleased]
 
+## [0.13.4] - 2026-12-04
+
+### Changed
+
+- **Settings menu reorganised** after a UX review of every section and parameter. No parameter id, preset or settings key changes; the order, groups and sections do:
+  - **New Controls section** (closed by default) holds the **Hotkeys** (moved from GPU and system), **Gamepad control** (from Display and pacing) and **Click-through** (from Interface).
+  - **Per-game look** buttons ("Use the current look for this game", "Forget this game's look") are now in the **Preset** section under Save as new, shown while a window is captured; the saved profiles stay in Source.
+  - **Handheld LCD** panel sits right after Source and placement (the colour target of a Game Boy look is there).
+  - **Source and placement** rows are in groups (Picture size, Aspect and orientation, Source colour, Native raster); the tube size rows (visible height, aspect, height fraction) sit with the scale rows in Picture size; `source_scale` reads "Integer factor" and `source_pixel_size` "Manual pixel size"; notes point to the Source section's Picture area and Scaling multiplier.
+  - **Signal and amplifier** lists the amplifier and TV controls first (then composite, impairments, tape); the TV groups are no longer split.
+  - **Ageing and burn-in** shows each group once, and its burn-in hours row (`burnin_now_hours`) is no longer advanced.
+  - **Output and headroom** is in three groups (Headroom with the mask depth, Picture, Split view); the knee and the dither are advanced.
+  - **Beam and scanlines** lists the two beam widths together; **Mask** has a group per mask type and one for the host display; the five Vignette detail rows are advanced.
+  - The test-only `abl_probe` is no longer shown in the menu or its search.
+
 ### Fixed
 
 - **`scripts/release.ps1` read `CHANGELOG.md` as ANSI**, so a non-ASCII character in the notes (the `²` of the 0.13.3 entry) reached the GitHub release as `Â²`. It now reads the file as UTF-8. The 0.13.3 notes were corrected by hand on GitHub before they were published.

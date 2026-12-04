@@ -93,7 +93,7 @@ hard_why = "a few wires (k / (n + 1) of the height each)"
 tag = "E"
 source = "CRT.md Aperture grille geometry: one damper wire about 2/3 of the way down on tubes of 15 in and below, two at 1/3 and 2/3 on larger monitors, three above 21 in (Goldwasser; positions of three wires not sourced, taken at 1/4, 1/2, 3/4 as crt-model damper_positions_mm). Default 0 until the presets (T-50) set it per tube (a 20 in PVM has 2) [T-87: was S; CRT.md gives wires per tube-size class, not a published count behind a default of 0 (no wires)]"
 description = "Number of damper wires of an aperture grille (0 = none). Their shadows are dark horizontal lines at fixed fractions of the visible height: 1 wire at 2/3, 2 wires at 1/3 and 2/3, n wires at k / (n + 1)."
-group = "Mask"
+group = "Aperture grille"
 
 [[param]]
 id = "mask_damper_width_mm"
@@ -109,7 +109,7 @@ hard_why = "a width is not negative"
 tag = "D"
 source = "CRT.md Aperture grille geometry: damper wires are tungsten, 10 to 30 micrometres in diameter (15 to 30 in another Sony patent) [T-87: was S; the default 0.02 mm is the midpoint of the sourced 10 to 30 um range]"
 description = "Width of the shadow of a damper wire, between the half-value points of its edges. A host pixel row crossed by the whole shadow is dimmed by width / row height."
-group = "Mask"
+group = "Aperture grille"
 advanced = true
 
 [[param]]
@@ -126,8 +126,56 @@ hard_why = "a width is not negative; mask.glsl limits it to the shadow width"
 tag = "E"
 source = "crt-model mask.rs Grille::damper_edge_mm (penumbra of the wire shadow, not sourced in CRT.md); the shadow area does not depend on it"
 description = "Full width of the linear edge ramp (penumbra) of a damper-wire shadow, centred on the nominal edge. The shader limits it to the shadow width."
-group = "Mask"
+group = "Aperture grille"
 advanced = true
+
+[[param]]
+id = "mask_slot_period"
+stage = "mask"
+type = "f32"
+unit = "1"
+default = 0.8333
+min = 0.6667
+max = 1.6
+hard_min = 0.2
+hard_max = 5.0
+hard_why = "a positive period"
+tag = "E"
+source = "CRT.md Slot mask geometry: vertical slot period typically 2 to 3 times the stripe spacing p/3 on TVs (0.667 to 1.0 p; default 2.5 p/3 as the crt-model test tube); Starting presets: consumer 26 in slot TV about 1.6 p"
+description = "Slot mask only: vertical slot period V as a fraction of the triad pitch. Adjacent triad columns are staggered by V / 2 (even columns have their bridges centred on k V from the top of the tube rectangle, odd columns on V / 2 + k V)."
+group = "Slot mask"
+
+[[param]]
+id = "mask_slot_bridge"
+stage = "mask"
+type = "f32"
+unit = "1"
+default = 0.15
+min = 0.1
+max = 0.2
+hard_min = 0.0
+hard_max = 0.9
+hard_why = "a fraction of the slot period below 1 (1 would close the slots)"
+tag = "E"
+source = "CRT.md Slot mask geometry: bridges about 10 to 20 % of the slot period"
+description = "Slot mask only: height of the bridge between two slots as a fraction of the slot period."
+group = "Slot mask"
+
+[[param]]
+id = "mask_dot_fill"
+stage = "mask"
+type = "f32"
+unit = "1"
+default = 0.45
+min = 0.4
+max = 0.5
+hard_min = 0.05
+hard_max = 0.577
+hard_why = "a positive fraction; the dots touch at P / sqrt(3) = 0.577 P (mask.glsl limit)"
+tag = "E"
+source = "CRT.md Delta (dot) triad geometry: dot diameter about 0.4 to 0.5 P (below the dot spacing P / sqrt 3 because of the black matrix)"
+description = "Delta mask only: phosphor dot diameter as a fraction of the diagonal dot pitch P, between the half-value points of its edge. The shader limits it to the dot spacing P / sqrt(3) = 0.577 P."
+group = "Delta dot mask"
 
 [[param]]
 id = "mask_tier"
@@ -139,7 +187,7 @@ values = ["auto", "integrated", "prefiltered"]
 tag = "D"
 source = "QUESTIONS PHY-2 (option A: automatic tiering by host pixels per triad; per axis since T-39c, D-15); CRT.md Host-display resolution budget (masks below about 3 px per triad must be prefiltered, otherwise host-grid moire appears, which is not a real CRT artefact); crt-model mask.rs tier() and Mask::host_value"
 description = "How the mask is brought to host pixels, per axis (T-39c). auto: each axis is area-integrated over the host pixel where its period is resolvable (horizontal from 3 host px per triad; vertical, slot mask and delta only, from a row period V / 2 or P / 2 of 2 host px) and prefiltered below (averaged over one whole period: one triad horizontally, V or P vertically), with the blend band mask_tier_blend in between; both axes prefiltered leaves only the mean, 1, and the damper wires. The decision is made once per frame on the CPU and the readouts report it. integrated: area integral at any density (shows host-grid moire below the limits, for inspection). prefiltered: both periodic axes prefiltered at any density."
-group = "Mask"
+group = "Host display"
 advanced = true
 
 [[param]]
@@ -156,55 +204,21 @@ hard_why = "a band width is not negative; at 2 the band spans 2 to 4 px per tria
 tag = "E"
 source = "[T-87: was D; the blend width 0.4 is a design choice from the T-39c review, not a derivation] PLAN D-15, T-39c (review of T-39a: the mask snapped from flat to saturated RGB columns at 3.0 px per triad); crt-model mask.rs axis_tier"
 description = "Width of the blend band of mask_tier = auto, in host px per triad, centred on the 3 px per triad limit (0.4: 2.8 to 3.2). Inside it the horizontal prefilter box narrows linearly from one triad (lower edge) to one host pixel (upper edge), so the mask fades in instead of snapping; the vertical limit (2 px) has a band of the same relative width (blend x 2 / 3 px). 0 = hard switch at the limits."
-group = "Mask"
+group = "Host display"
 advanced = true
-[[param]]
-id = "mask_slot_period"
-stage = "mask"
-type = "f32"
-unit = "1"
-default = 0.8333
-min = 0.6667
-max = 1.6
-hard_min = 0.2
-hard_max = 5.0
-hard_why = "a positive period"
-tag = "E"
-source = "CRT.md Slot mask geometry: vertical slot period typically 2 to 3 times the stripe spacing p/3 on TVs (0.667 to 1.0 p; default 2.5 p/3 as the crt-model test tube); Starting presets: consumer 26 in slot TV about 1.6 p"
-description = "Slot mask only: vertical slot period V as a fraction of the triad pitch. Adjacent triad columns are staggered by V / 2 (even columns have their bridges centred on k V from the top of the tube rectangle, odd columns on V / 2 + k V)."
-group = "Mask"
 
 [[param]]
-id = "mask_slot_bridge"
+id = "mask_host_subpixel"
 stage = "mask"
-type = "f32"
+type = "enum"
 unit = "1"
-default = 0.15
-min = 0.1
-max = 0.2
-hard_min = 0.0
-hard_max = 0.9
-hard_why = "a fraction of the slot period below 1 (1 would close the slots)"
-tag = "E"
-source = "CRT.md Slot mask geometry: bridges about 10 to 20 % of the slot period"
-description = "Slot mask only: height of the bridge between two slots as a fraction of the slot period."
-group = "Mask"
-
-[[param]]
-id = "mask_dot_fill"
-stage = "mask"
-type = "f32"
-unit = "1"
-default = 0.45
-min = 0.4
-max = 0.5
-hard_min = 0.05
-hard_max = 0.577
-hard_why = "a positive fraction; the dots touch at P / sqrt(3) = 0.577 P (mask.glsl limit)"
-tag = "E"
-source = "CRT.md Delta (dot) triad geometry: dot diameter about 0.4 to 0.5 P (below the dot spacing P / sqrt 3 because of the black matrix)"
-description = "Delta mask only: phosphor dot diameter as a fraction of the diagonal dot pitch P, between the half-value points of its edge. The shader limits it to the dot spacing P / sqrt(3) = 0.577 P."
-group = "Mask"
+default = "off"
+values = ["off", "rgb", "bgr"]
+tag = "D"
+source = "TODO host LCD subpixel layout; QUESTIONS HW-6 (host subpixel use; the Sony Megatron approach, CRT.md Host-display resolution budget); crt-model mask.rs HostSubpixel. The light of a host pixel's channel comes from the panel's own subpixel: a stripe a third of a pixel wide at (c - 1) / 3 px from the pixel centre on an RGB panel, (1 - c) / 3 on a BGR one (the usual LCD stripe layouts; WOLED and QD-OLED have other layouts and are not covered)"
+description = "Host display subpixel layout. off (default): the mask is averaged over the whole host pixel, the same for the three channels. rgb or bgr: the mask is averaged, for each channel, over the footprint of that channel's own subpixel of the host LCD (a third of a pixel wide, moved by a third of a pixel to either side), so a resolved mask keeps its colour structure at the grain of the panel; the blend band and the prefiltered tier are unchanged at their ends. Set it to the stripe order of your monitor (most LCDs are rgb; check with a close look at white text). It describes the machine, not the tube: a preset change keeps it. Not for WOLED or QD-OLED panels."
+group = "Host display"
+advanced = true
 
 [[param]]
 id = "mask_depth"
@@ -218,17 +232,4 @@ hard_why = "a fraction of the mask contrast in [0, 1]"
 tag = "E"
 source = "PLAN D-16 option C (owner decision 2026-11-19, T-84): a non-physical limit on the mask contrast for SDR. Used only when the headroom mode is mask_depth, chosen or picked by auto (T-84b: auto = mask_depth where the readout has a resolved mask): each channel weight m becomes 1 + depth (m - 1) = mix(1, m, depth). Linear in m, so the field mean of every channel stays exactly 1 (the mask's own mean) and the peak over the mean falls from m_peak to 1 + depth (m_peak - 1); a peak-limiting curve such as min(m, cap) would lose mean. 0.5 is a placeholder midpoint, no source [E]. With the derived exposure (white kept = 1 / (readout x 1.02)) a single depth cannot suit every tube: a mask peak of 3 to 4 at depth 0.5 still keeps only about 40 to 47 % of the intended white, so presets with a resolved mask on the reference host set their own depth (see their notes)"
 description = "Mask depth mode only (also when auto picks it) (NON-PHYSICAL): how much of the mask contrast is kept, 1 = the physical mask, 0 = flat. Lowers the brightest elements so that less exposure reduction is needed in SDR; the mean of a flat field does not change. Damper-wire shadows are made shallower by the same factor."
-group = "Mask"
-
-[[param]]
-id = "mask_host_subpixel"
-stage = "mask"
-type = "enum"
-unit = "1"
-default = "off"
-values = ["off", "rgb", "bgr"]
-tag = "D"
-source = "TODO host LCD subpixel layout; QUESTIONS HW-6 (host subpixel use; the Sony Megatron approach, CRT.md Host-display resolution budget); crt-model mask.rs HostSubpixel. The light of a host pixel's channel comes from the panel's own subpixel: a stripe a third of a pixel wide at (c - 1) / 3 px from the pixel centre on an RGB panel, (1 - c) / 3 on a BGR one (the usual LCD stripe layouts; WOLED and QD-OLED have other layouts and are not covered)"
-description = "Host display subpixel layout. off (default): the mask is averaged over the whole host pixel, the same for the three channels. rgb or bgr: the mask is averaged, for each channel, over the footprint of that channel's own subpixel of the host LCD (a third of a pixel wide, moved by a third of a pixel to either side), so a resolved mask keeps its colour structure at the grain of the panel; the blend band and the prefiltered tier are unchanged at their ends. Set it to the stripe order of your monitor (most LCDs are rgb; check with a close look at white text). It describes the machine, not the tube: a preset change keeps it. Not for WOLED or QD-OLED panels."
-group = "Mask"
-advanced = true
+group = "Headroom"

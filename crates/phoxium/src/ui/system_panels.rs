@@ -100,7 +100,7 @@ const LOW_LATENCY_TOOLTIP: &str = "After each desktop composition the loop waits
 
 const KEEP_AWAKE_TOOLTIP: &str = "Stops Windows from putting the PC or the display to sleep, and the screen saver from starting, while Phoxium runs: for a long session with a gamepad, where no key or mouse activity tells Windows that someone is there. It is released when Phoxium exits. Saved in [global.output] keep_awake.";
 
-const SNAPSHOT_SAVE_TOOLTIP: &str = "Saves the picture the CRT drew, without this menu, as a PNG in the Phoxium folder of your Pictures. The hotkey (Ctrl+Alt+F2 by default, see GPU and system) does the same without opening the menu.";
+const SNAPSHOT_SAVE_TOOLTIP: &str = "Saves the picture the CRT drew, without this menu, as a PNG in the Phoxium folder of your Pictures. The hotkey (Ctrl+Alt+F2 by default, see Controls) does the same without opening the menu.";
 
 const SNAPSHOT_COPY_TOOLTIP: &str = "Puts the picture the CRT drew, without this menu, on the clipboard. It replaces what the clipboard holds, so it is only done from this button.";
 
@@ -163,20 +163,6 @@ pub fn pacing_section(ui: &Frame, fonts: &Fonts, state: &super::UiState, r: &mut
     if ui.is_item_hovered() {
         theme::tooltip(ui, KEEP_AWAKE_TOOLTIP);
     }
-    let mut gamepad = state.gamepad;
-    if ui.checkbox("Gamepad control", &mut gamepad) {
-        r.gamepad = Some(gamepad);
-    }
-    record(ui, r, "gamepad");
-    if ui.is_item_hovered() {
-        theme::tooltip(
-            ui,
-            &format!(
-                "Control Phoxium from an Xbox-compatible pad (XInput), for a PC with no keyboard or mouse. Hold {chord} for a quarter of a second and let go to open or close this menu; hold it and press the D-pad right or left (next or previous preset), up (A/B bypass), down (stats overlay), A (snapshot), B (fullscreen or windowed), Start (quit). In the menu the D-pad or the left stick moves, A acts, B goes back, the shoulders tweak slowly or fast, Start closes. The game keeps receiving its own presses: the chord is two stick clicks so that it is rarely pressed by accident. The chord is [global.gamepad] chord in the settings file. Saved in [global.gamepad] enabled.",
-                chord = state.gamepad_chord.replace('+', " + ")
-            ),
-        );
-    }
     let mut max_rate = state.max_capture_rate;
     if ui.checkbox("Max capture rate (lift the 60 fps limit)", &mut max_rate) {
         r.max_capture_rate = Some(max_rate);
@@ -207,6 +193,33 @@ pub fn pacing_section(ui: &Frame, fonts: &Fonts, state: &super::UiState, r: &mut
     }
 }
 
+/// The Gamepad control and Click-through rows of the Controls section (below its Hotkeys rows): the two settings that
+/// decide where input goes, with the hotkeys that switch them.
+pub fn input_rows(ui: &Frame, state: &super::UiState, m: &ExtrasModel, r: &mut MenuResult) {
+    let mut gamepad = state.gamepad;
+    if ui.checkbox("Gamepad control", &mut gamepad) {
+        r.gamepad = Some(gamepad);
+    }
+    record(ui, r, "gamepad");
+    if ui.is_item_hovered() {
+        theme::tooltip(
+            ui,
+            &format!(
+                "Control Phoxium from an Xbox-compatible pad (XInput), for a PC with no keyboard or mouse. Hold {chord} for a quarter of a second and let go to open or close this menu; hold it and press the D-pad right or left (next or previous preset), up (A/B bypass), down (stats overlay), A (snapshot), B (fullscreen or windowed), Start (quit). In the menu the D-pad or the left stick moves, A acts, B goes back, the shoulders tweak slowly or fast, Start closes. The game keeps receiving its own presses: the chord is two stick clicks so that it is rarely pressed by accident. The chord is [global.gamepad] chord in the settings file. Saved in [global.gamepad] enabled.",
+                chord = state.gamepad_chord.replace('+', " + ")
+            ),
+        );
+    }
+    let mut on = state.click_through;
+    if ui.checkbox("Click-through (mouse to the game)", &mut on) {
+        r.click_through = Some(on);
+    }
+    record(ui, r, "click_through");
+    if ui.is_item_hovered() {
+        theme::tooltip(ui, &click_through_tip(&m.click_through_key));
+    }
+}
+
 /// What the Presenting row says: the mode in force, and why it is not the one asked for.
 pub fn presenting_text(asked: bool, active: bool) -> String {
     match (asked, active) {
@@ -216,27 +229,12 @@ pub fn presenting_text(asked: bool, active: bool) -> String {
     }
 }
 
-/// The Interface section: UI scale, click-through and the two resets.
-pub fn interface(
-    ui: &Frame,
-    fonts: &Fonts,
-    scale: UiScale,
-    click_through: bool,
-    m: &mut ExtrasModel,
-    r: &mut MenuResult,
-) {
+/// The Interface section: UI scale and the two resets.
+pub fn interface(ui: &Frame, fonts: &Fonts, scale: UiScale, m: &mut ExtrasModel, r: &mut MenuResult) {
     let (open, header) = theme::section_header(ui, fonts, "Interface", None, false, false);
     r.items.push(("header:Interface".to_string(), header));
     if !open {
         return;
-    }
-    let mut on = click_through;
-    if ui.checkbox("Click-through (mouse to the game)", &mut on) {
-        r.click_through = Some(on);
-    }
-    record(ui, r, "click_through");
-    if ui.is_item_hovered() {
-        theme::tooltip(ui, &click_through_tip(&m.click_through_key));
     }
     let width = theme::row_label(ui, "Interface size");
     ui.set_next_item_width(width);

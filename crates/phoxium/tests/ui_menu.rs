@@ -992,8 +992,11 @@ fn double_click_and_panel_reset_restore_the_reference() {
     );
     // Two changes, then the panel's reset button.
     rig.drag(rig.item("widget:exposure"), 0.5, 0.95);
-    rig.drag(rig.item("widget:output_knee"), 0.5, 0.95);
-    assert!(rig.state.params.exposure != default.exposure && rig.state.params.output_knee != default.output_knee);
+    rig.drag(rig.item("widget:output_brightness"), 0.5, 0.95);
+    assert!(
+        rig.state.params.exposure != default.exposure
+            && rig.state.params.output_brightness != default.output_brightness
+    );
     rig.click_item("reset:Output and headroom");
     assert_eq!(rig.state.params, default, "the panel reset left changes");
     assert!(
@@ -1158,7 +1161,11 @@ fn every_panel_draws_every_parameter_once() {
         }
         rig.click_item(&key);
     }
-    assert_eq!(seen.len(), phoxium::params::PARAMS_META.len());
+    // Every parameter but the hidden test-only ones.
+    assert_eq!(
+        seen.len(),
+        phoxium::params::PARAMS_META.len() - phoxium::ui::panels::HIDDEN.len()
+    );
     rig.finish();
 }
 

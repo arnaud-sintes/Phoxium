@@ -88,13 +88,33 @@ pub const PANELS: &[PanelDef] = &[
     PanelDef {
         name: SOURCE,
         stages: &["source", "tube"],
-        first: &["source_scale_mode", "source_scale"],
+        // The picture size group first: the scale modes with the tube size rows the default mode uses.
+        first: &[
+            "source_scale_mode",
+            "source_scale",
+            "source_pixel_size",
+            "tube_visible_height_mm",
+            "tube_aspect",
+            "tube_height_fraction",
+            "source_center",
+            "source_surround_color",
+        ],
+        empty_note: None,
+        intro: None,
+    },
+    PanelDef {
+        // The handheld LCD panel, a second display model beside the tube (params/lcd.toml); right after the source panel,
+        // which holds the colour target a handheld look also needs.
+        name: "Handheld LCD",
+        stages: &["lcd"],
+        first: &["lcd_enable", "lcd_model", "lcd_keep_tube"],
         empty_note: None,
         intro: None,
     },
     PanelDef {
         name: "Signal and amplifier",
-        stages: &["signal", "composite", "amp", "impair", "tape", "tv"],
+        // The always-on amplifier and TV knobs first, then the optional signal modules.
+        stages: &["signal", "amp", "tv", "composite", "impair", "tape"],
         first: &[],
         empty_note: None,
         intro: None,
@@ -144,17 +164,9 @@ pub const PANELS: &[PanelDef] = &[
         intro: None,
     },
     PanelDef {
-        // The handheld LCD panel, a second display model beside the tube (params/lcd.toml).
-        name: "Handheld LCD",
-        stages: &["lcd"],
-        first: &["lcd_enable", "lcd_model", "lcd_keep_tube"],
-        empty_note: None,
-        intro: None,
-    },
-    PanelDef {
         name: AGEING,
         stages: &["ageing", "burnin"],
-        first: &["ageing_enable", "ageing_hours", "burnin_enable", "burnin_acceleration"],
+        first: &["ageing_enable", "ageing_hours"],
         empty_note: None,
         intro: None,
     },
@@ -177,7 +189,7 @@ pub const PANELS: &[PanelDef] = &[
     PanelDef {
         name: OUTPUT,
         stages: &["output"],
-        first: &["output_headroom_mode", "exposure"],
+        first: &["output_headroom_mode", "mask_depth"],
         empty_note: None,
         intro: None,
     },
@@ -202,6 +214,17 @@ pub const PANELS: &[PanelDef] = &[
 /// control (`output_headroom_mode = mask_depth`).
 pub const MOVED: &[(&str, &str)] = &[("mask_depth", OUTPUT)];
 
+/// Parameters kept out of the menu (and out of its search): test-only entries that exist for the GPU tests, not
+/// for users. `abl_probe` replaces the picture with the ABL state texel (params/abl.toml says so).
+pub const HIDDEN: &[&str] = &["abl_probe"];
+
+/// Labels that the id alone cannot give: `source_scale` and `source_pixel_size` would read as the Source section's
+/// Scaling multiplier (the game's own upscale), which is another thing.
+pub const LABELS: &[(&str, &str)] = &[
+    ("source_scale", "Integer factor"),
+    ("source_pixel_size", "Manual pixel size"),
+];
+
 /// One-sentence explanations drawn under a group's subheading, as (group, note).
 pub const GROUP_NOTES: &[(&str, &str)] = &[
     (
@@ -212,6 +235,17 @@ pub const GROUP_NOTES: &[(&str, &str)] = &[
         "Alternate-line filter",
         "Not physical: dark rows on the output whatever the picture, for a picture with no 240-line structure of its own.",
     ),
+    (
+        "Picture size",
+        "Integer factor and Manual pixel size act in the modes of the same name; Visible height, Aspect and Height \n         fraction in the default tube mode. The game's own upscale is Scaling in the Source section.",
+    ),
+    (
+        "Native raster",
+        "Crop mode and Divisor mode are the Source section's Picture area and Scaling multiplier, by another name.",
+    ),
+    ("Aperture grille", "Only with Type = aperture grille."),
+    ("Slot mask", "Only with Type = slot mask."),
+    ("Delta dot mask", "Only with Type = delta dot."),
 ];
 
 /// The explanation drawn under the subheading of `group`, if any ([`GROUP_NOTES`]).
@@ -245,10 +279,10 @@ pub fn panel_params(name: &str) -> Vec<&'static ParamMeta> {
         .first
         .iter()
         .filter_map(|id| PARAMS_META.iter().find(|m| m.id == *id))
-        .filter(|m| panel_of(m) == name)
+        .filter(|m| panel_of(m) == name && !HIDDEN.contains(&m.id))
         .collect();
     let mut add = |m: &'static ParamMeta| {
-        if panel_of(m) == name && !out.iter().any(|o| o.id == m.id) {
+        if panel_of(m) == name && !HIDDEN.contains(&m.id) && !out.iter().any(|o| o.id == m.id) {
             out.push(m);
         }
     };
@@ -323,6 +357,9 @@ pub fn words(id: &str) -> String {
 /// own stage) and without a unit suffix, in words (`geometry_conv_red_dx_mm` -> "Convergence red dx",
 /// `mask_depth` in the output panel -> "Mask depth").
 pub fn label(m: &ParamMeta) -> String {
+    if let Some((_, text)) = LABELS.iter().find(|(id, _)| *id == m.id) {
+        return (*text).to_string();
+    }
     let moved = MOVED.iter().any(|(id, _)| *id == m.id);
     let mut id = m.id;
     if !moved {
@@ -1016,6 +1053,10 @@ mod tests {
                 .filter(|p| panel_params(p.name).iter().any(|q| q.id == m.id))
                 .map(|p| p.name)
                 .collect();
+            if HIDDEN.contains(&m.id) {
+                assert!(homes.is_empty(), "{} is hidden but listed", m.id);
+                continue;
+            }
             assert_eq!(homes, [panel_of(m)], "{}", m.id);
             assert_eq!(
                 panel_params(panel_of(m)).iter().filter(|q| q.id == m.id).count(),
@@ -1044,11 +1085,53 @@ mod tests {
     #[test]
     fn the_output_panel_starts_with_the_headroom_controls_and_holds_the_mask_depth() {
         let ids: Vec<&str> = panel_params(OUTPUT).iter().map(|m| m.id).collect();
-        assert_eq!(ids[..2], ["output_headroom_mode", "exposure"]);
-        assert!(ids.contains(&"mask_depth"));
+        assert_eq!(ids[..2], ["output_headroom_mode", "mask_depth"]);
+        assert!(ids.contains(&"exposure"));
         assert!(!panel_params("Mask").iter().any(|m| m.id == "mask_depth"));
         let optics: Vec<&str> = panel_params(OPTICS).iter().map(|m| m.id).collect();
         assert_eq!(optics[..2], ["optics_enable", "optics_bloom_weight"]);
+    }
+
+    /// A panel draws a group's subheading every time the group changes between rows, so a group split by the
+    /// `first` ids or by the file order would show its heading twice (it did in Signal, Ageing and Output). Every
+    /// production panel keeps each group in one run, with Advanced on (the worst case).
+    #[test]
+    fn no_panel_splits_a_group() {
+        for def in PANELS {
+            let mut seen: Vec<&str> = Vec::new();
+            for m in panel_params(def.name) {
+                if seen.last() != Some(&m.group) {
+                    assert!(
+                        !seen.contains(&m.group),
+                        "{}: {} splits the group {}",
+                        def.name,
+                        m.id,
+                        m.group
+                    );
+                    seen.push(m.group);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_test_only_probe_is_not_in_the_menu_and_two_labels_are_spelled_out() {
+        assert!(PANELS
+            .iter()
+            .all(|p| panel_params(p.name).iter().all(|m| m.id != "abl_probe")));
+        let m = |id: &str| crate::params::meta(id).unwrap();
+        assert_eq!(label(m("source_scale")), "Integer factor");
+        assert_eq!(label(m("source_pixel_size")), "Manual pixel size");
+    }
+
+    #[test]
+    fn the_handheld_panel_follows_the_source_panel_and_burn_in_follows_ageing() {
+        let names: Vec<&str> = PANELS.iter().map(|p| p.name).collect();
+        let at = |n: &str| names.iter().position(|x| *x == n).unwrap();
+        assert_eq!(at("Handheld LCD"), at(SOURCE) + 1);
+        let groups: Vec<&str> = panel_params(AGEING).iter().map(|m| m.group).collect();
+        assert_eq!(groups.first(), Some(&"Ageing"));
+        assert_eq!(groups.last(), Some(&"Burn-in"));
     }
 
     /// The Optics panel (owner request 2026-11-20): the master switch first, then the groups in order, each

@@ -328,7 +328,7 @@ fn hotkeys_are_rebound_from_the_menu() {
         return;
     };
     rig.open_menu();
-    rig.click("header:GPU and system");
+    rig.click("header:Controls");
     for a in Action::ALL {
         rig.item(&format!("hotkey:{}", a.id()));
         rig.item(&format!("hotkey:{}:change", a.id()));
@@ -654,6 +654,8 @@ fn saved_profiles_are_listed_and_managed() {
             class: "UnityWndClass".into()
         })
     );
+    // The look of this game sits in the Preset section, under Save as new: close Source so that it is on screen.
+    rig.click("header:Source");
     // The look of this game: none yet, so "Forget" does nothing; "Use the current look" asks the app to save it.
     rig.click("profiles:look_forget");
     assert!(rig.take().profile.is_none());
@@ -666,6 +668,7 @@ fn saved_profiles_are_listed_and_managed() {
     assert_eq!(rig.take().profile, Some(ProfileAction::ForgetLook));
     rig.state.profiles[0].look = None;
     rig.frame(&[]);
+    rig.click("header:Source");
     rig.click("profiles:reset_current");
     rig.click("profiles:reset_confirm");
     assert_eq!(rig.take().profile, Some(ProfileAction::ResetCurrent));
@@ -684,9 +687,9 @@ fn saved_profiles_are_listed_and_managed() {
 fn interface_size_resets_and_about() {
     let _g = lock();
     let dir = temp_settings("about");
-    let mut config = files_config(&dir, 1500.0);
+    let mut config = files_config(&dir, 1600.0);
     config.vulkan_device = Some("NVIDIA RTX A2000 Laptop GPU".into());
-    let Some(mut rig) = Rig::new("interface_size_resets_and_about", 1280, 1500, config) else {
+    let Some(mut rig) = Rig::new("interface_size_resets_and_about", 1280, 1600, config) else {
         return;
     };
     rig.open_menu();

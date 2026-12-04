@@ -18,8 +18,8 @@
 //! the parameter table ([`super::panels`], closed by default, each header with its count of changed
 //! parameters; the source panel starts with the placement readout of T-96); performance (GPU milliseconds per
 //! stage, T-21); GPU and system (adapter in use and the `[global.gpu] adapter` choice for the next start,
-//! the hotkeys and their rebinding, `super::hotkeys_panel`, settings folder); Interface and About
-//! (`super::system_panels`). The Source section ends with the saved per-game profiles (`super::profiles_panel`),
+//! settings folder); Controls (gamepad, click-through, the hotkeys and their rebinding, `super::hotkeys_panel`);
+//! Display and pacing, Interface and About (`super::system_panels`). The Source section ends with the saved per-game profiles (`super::profiles_panel`),
 //! the preset tools open the preset files tools ("Manage files", `super::files_panel`). With a search, the body
 //! lists only the matching parameters of every panel.
 //! Position, size, opacity and the collapsed state persist in `settings.toml` (`[global.ui]`); the parameters,
@@ -303,7 +303,7 @@ pub struct MenuModel<'a> {
     pub split_multiplier: &'a mut bool,
     /// Manual limits move in whole source pixels when a multiplier is known.
     pub snap_limits: &'a mut bool,
-    /// The hotkeys and their rebinding (GPU and system panel).
+    /// The hotkeys and their rebinding (Controls section).
     pub hotkeys: &'a mut super::hotkeys_panel::HotkeyModel,
     /// The "Preset files" section.
     pub files: &'a mut super::files_panel::FilesModel,
@@ -676,18 +676,27 @@ fn body(ui: &Frame, m: &mut MenuModel<'_>, r: &mut MenuResult) {
         performance_rows(ui, m);
     }
 
-    // GPU and system: the adapter (applied at the next start), the hotkeys, the settings folder.
+    // GPU and system: the adapter (applied at the next start), the settings folder.
     let (open, header) = theme::section_closed(ui, &fonts, "GPU and system");
     r.items.push(("header:GPU and system".to_string(), header));
     if open {
         system_rows(ui, m, r);
     }
 
+    // Controls: where input goes (gamepad, click-through) and the hotkeys.
+    let (open, header) = theme::section_closed(ui, &fonts, "Controls");
+    r.items.push(("header:Controls".to_string(), header));
+    if open {
+        theme::subheading(ui, &fonts, "Input");
+        super::system_panels::input_rows(ui, m.state, m.extras, r);
+        super::hotkeys_panel::rows(ui, &fonts, m.hotkeys, r);
+    }
+
     // Display and pacing: frame rate cap, tearing, capture rate.
     super::system_panels::pacing_section(ui, &fonts, m.state, r);
 
     // Interface (UI scale, resets) and About.
-    super::system_panels::interface(ui, &fonts, m.layout.scale, m.state.click_through, m.extras, r);
+    super::system_panels::interface(ui, &fonts, m.layout.scale, m.extras, r);
     super::system_panels::about_section(ui, &fonts, m.extras, m.system, r);
 }
 
@@ -977,6 +986,11 @@ fn preset_section(ui: &Frame, m: &mut MenuModel<'_>, r: &mut MenuResult, referen
             drop(disabled);
             record(ui, r, "update_preset");
         }
+    }
+    // The look of the game captured now: the preset tools' per-game counterpart.
+    if m.state.source.attached.is_some() {
+        let profiles = m.state.profiles.clone();
+        super::profiles_panel::look_rows(ui, &profiles, r);
     }
     if let Some((ok, text)) = &m.presets.message {
         theme::with_font(ui, None, METRICS.font_small, || {
@@ -2020,7 +2034,7 @@ pub fn adapter_restart_needed(now: &str, at_start: &str) -> bool {
     !crate::adapters::AdapterSpec::same(now, at_start)
 }
 
-/// GPU and system: the adapter in use and the choice for the next start, the hotkeys, the settings folder.
+/// GPU and system: the adapter in use and the choice for the next start, the settings folder.
 fn system_rows(ui: &Frame, m: &mut MenuModel<'_>, r: &mut MenuResult) {
     let fonts = m.fonts;
     let text = PALETTE.text;
@@ -2109,8 +2123,6 @@ fn system_rows(ui: &Frame, m: &mut MenuModel<'_>, r: &mut MenuResult) {
             theme::callout(ui, PALETTE.problem, &g.selection.warnings);
         }
     }
-
-    super::hotkeys_panel::rows(ui, &fonts, m.hotkeys, r);
 
     theme::subheading(ui, &fonts, "Files");
     let dir = m
